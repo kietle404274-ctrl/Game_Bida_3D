@@ -33,6 +33,9 @@ namespace Game.Billiards.Match
         public event Action<float, float> OnShotTimerTick; // (remaining, total)
         public event Action OnShotClockExpired;
 
+        /// <summary>Bộ lọc kết quả cú đánh (chỉ chạy trên máy quyết định luật: Offline hoặc Master Online). Dùng cho Tuyệt Kỹ.</summary>
+        public static Func<ShotResult, ShotResult> ShotResultFilter;
+
         [SerializeField] private Network.NetworkMatchManager networkMatchManager;
 
         public void Initialize(MatchStateManager sManager, Wpa8BallRuleEngine rEngine, ShotEventCollector eCollector, ShotExecutor executor, BallMovementMonitor monitor, BallManager bManager, BallInHandController bihCtrl)
@@ -287,6 +290,12 @@ namespace Game.Billiards.Match
             // 1. Đánh giá cú đánh qua Wpa8BallRuleEngine độc lập
             ShotResult rawResult = eventCollector.BuildShotResult();
             ShotResult finalResult = ruleEngine.EvaluateShot(lastExecutedCommand, rawResult, stateManager.State, ballManager);
+            // Chế độ Tuyệt Kỹ (ví dụ Khiên Miễn Phạt) có thể điều chỉnh kết quả cú đánh trước khi áp dụng
+            if (ShotResultFilter != null)
+            {
+                try { finalResult = ShotResultFilter(finalResult) ?? finalResult; }
+                catch (Exception e) { Debug.LogException(e); }
+            }
             LastShotResult = finalResult;
             LastShotWasBreak = (stateManager.State.turnSequence == 0);
 

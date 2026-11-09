@@ -97,6 +97,26 @@ namespace Game.Billiards.Network
         /// <summary>Hạt giống tất định của trận đấu hiện tại để đồng bộ thứ tự 15 quả bi ngay trước khi chạy hoạt cảnh xếp khuôn (RackIntroSequence).</summary>
         public int ActiveMatchSeed { get; private set; } = 123456;
 
+        // Phanh Từ Trường (bấm [F] lần 2): khóa tọa độ bi cái đã phanh trong ~1 RTT để các gói
+        // EVENT_BALLS_SYNC cũ (gửi trước khi Master nhận lệnh phanh) không kéo lệch bi cái.
+        private float cueManualStopUntil = -100f;
+        private Vector3 cueManualStopPos;
+
+        /// <summary>Ghi nhận bi cái vừa bị Phanh Từ Trường dừng tại stopPos (đồng bộ Online).</summary>
+        public void NotifyCueBallManualStop(Vector3 stopPos)
+        {
+            if (!isOnlineMatch) return;
+            cueManualStopPos = stopPos;
+            cueManualStopUntil = Time.time + 0.45f;
+            // Master là máy giữ quyền vật lý: phát ngay trạng thái mới để Client khớp tức thì
+            if (IsMaster) BroadcastBallTransforms();
+        }
+
+        private bool IsCueManualStopLocked(int ballNum)
+        {
+            return ballNum == 0 && !IsMaster && Time.time < cueManualStopUntil;
+        }
+
         public void ResetSyncStateForNewRack()
         {
             masterShotAcceptedAt = -100f;
@@ -848,6 +868,20 @@ namespace Game.Billiards.Network
                 bool pocketed = stream[idx + 7] > 0.5f;
 
                 var ball = ballManager.GetBall(ballNum);
+                if (ball != null && IsCueManualStopLocked(ballNum) && !ball.IsPocketed)
+                {
+                    // Giữ bi cái đứng yên tại tọa độ phanh, bỏ qua gói đồng bộ cũ
+                    var crb = ball.Rigidbody;
+                    if (crb != null && !crb.isKinematic)
+                    {
+                        crb.position = cueManualStopPos;
+                        crb.velocity = Vector3.zero;
+                        crb.angularVelocity = Vector3.zero;
+                    }
+                    ball.transform.position = cueManualStopPos;
+                    idx += stride;
+                    continue;
+                }
                 if (ball != null)
                 {
                     if (pocketed && !ball.IsPocketed)

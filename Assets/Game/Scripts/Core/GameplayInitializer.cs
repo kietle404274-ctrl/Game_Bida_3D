@@ -221,6 +221,12 @@ namespace Game.Billiards.Core
             bool isPractice = session != null && session.CurrentGameMode == GameMode.LocalPractice;
             FirstBreakMethod breakMethod = session != null ? session.CurrentSettings.firstBreakMethod : FirstBreakMethod.RandomWheel;
             bool rackIntroEnabled = GameSession.RackIntroEnabled;
+            bool isSkillMode = isOnline && GameSession.IsSkillModeMatch;
+            if (isSkillMode)
+            {
+                // Đăng ký nhận lá bài đối thủ chọn ngay từ đầu để không bỏ lỡ gói tin
+                Skills.SkillDraftInbox.Ensure();
+            }
 
             if (Photon.Pun.PhotonNetwork.InRoom && Photon.Pun.PhotonNetwork.CurrentRoom != null && Photon.Pun.PhotonNetwork.CurrentRoom.CustomProperties != null)
             {
@@ -359,6 +365,20 @@ namespace Game.Billiards.Core
                     UI.BreakTossWheelUI.PlayWheel(this, initialBreaker, localPlayerIdx, pAName, pBName, spinSeed, () => wheelDone = true);
                     while (!wheelDone) yield return null;
                 }
+
+                // Chế độ Đấu Tuyệt Kỹ: sau Đua Bi / Vòng Quay, mỗi người rút 3 lá bài và chọn 1 Tuyệt Kỹ
+                if (isSkillMode)
+                {
+                    if (cueController != null) cueController.SetAimingState(false);
+                    if (ballInHandController != null) ballInHandController.SetBreakPlacementVisuals(false);
+                    bool draftDone = false;
+                    Skills.SkillDraftUI.Play(this, localPlayerIdx, spinSeed, pAName, pBName, (a, b) =>
+                    {
+                        Skills.SkillMatchController.DraftedSkills = new[] { a, b };
+                        draftDone = true;
+                    });
+                    while (!draftDone) yield return null;
+                }
             }
 
             if (autoResetRackOnStart && ballManager != null)
@@ -402,6 +422,12 @@ namespace Game.Billiards.Core
             if (hudEntrance != null) hudEntrance.Play();
 
             SetupWiring(initialBreaker);
+
+            if (isSkillMode)
+            {
+                Skills.SkillMatchController.Create(gameObject, matchStateManager, turnManager, ballManager, shotExecutor,
+                    tableWrapper, cameraDirector, networkMatchManager);
+            }
         }
 
         private void FindReferencesIfMissing()

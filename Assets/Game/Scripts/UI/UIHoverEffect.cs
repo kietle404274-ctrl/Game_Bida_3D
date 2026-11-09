@@ -29,6 +29,7 @@ namespace Game.Billiards.UI
         private Vector3 baseScale = Vector3.one;
 
         private bool initialized;
+        private bool hasCapturedBaseState;
         private bool hovered;
         private bool pressed;
         private bool selected;
@@ -38,16 +39,24 @@ namespace Game.Billiards.UI
         {
             var fx = target.GetComponent<UIHoverEffect>();
             if (fx == null) fx = target.AddComponent<UIHoverEffect>();
+
+            // Nếu đã khởi tạo trước đó, khôi phục trạng thái gốc trước khi áp cấu hình mới để không bao giờ chụp nhầm màu hover/selected làm baseColor
+            if (fx.hasCapturedBaseState)
+            {
+                if (fx.background != null) fx.background.color = fx.baseColor;
+                if (fx.frame != null) fx.frame.SetBaseColor(fx.baseFrameColor);
+                fx.transform.localScale = fx.baseScale;
+            }
+
             fx.changeColor = changeColor;
             if (hoverColor.HasValue) fx.hoverColor = hoverColor.Value;
             if (hoverFrameColor.HasValue) fx.hoverFrameColor = hoverFrameColor.Value;
             fx.shiftRight = shiftRight;
             fx.hoverScale = hoverScale;
-            fx.initialized = false;
             if (fx.isActiveAndEnabled)
             {
                 fx.Init();
-                fx.ResetVisual();
+                fx.SyncVisualImmediate();
             }
             return fx;
         }
@@ -95,7 +104,7 @@ namespace Game.Billiards.UI
 
         private void Init()
         {
-            if (initialized) return;
+            if (initialized && hasCapturedBaseState) return;
             initialized = true;
 
             rt = transform as RectTransform;
@@ -103,16 +112,20 @@ namespace Game.Billiards.UI
             background = (button != null && button.targetGraphic != null) ? button.targetGraphic : GetComponent<Graphic>();
             frame = GetComponentInChildren<BorderProgressGraphic>(true);
 
-            baseScale = transform.localScale;
-            basePosition = rt != null ? rt.anchoredPosition : Vector2.zero;
-            if (background != null) baseColor = background.color;
-            if (frame != null) baseFrameColor = frame.BaseColor;
+            if (!hasCapturedBaseState)
+            {
+                hasCapturedBaseState = true;
+                baseScale = transform.localScale;
+                basePosition = rt != null ? rt.anchoredPosition : Vector2.zero;
+                if (background != null) baseColor = background.color;
+                if (frame != null) baseFrameColor = frame.BaseColor;
+            }
         }
 
         private void OnEnable()
         {
             Init();
-            ResetVisual();
+            SyncVisualImmediate();
         }
 
         private void OnDisable()
@@ -120,13 +133,56 @@ namespace Game.Billiards.UI
             if (!initialized) return;
             hovered = false;
             pressed = false;
-            ResetVisual();
+            SyncVisualImmediate();
         }
 
         /// <summary>Giữ nút ở trạng thái hover (vàng cam, phóng to) — dùng cho tab đang được chọn.</summary>
         public void SetSelected(bool value)
         {
+            if (isActiveAndEnabled && !initialized)
+            {
+                Init();
+            }
+            bool changed = (selected != value);
             selected = value;
+            if (!initialized) return;
+
+            if (selected)
+            {
+                t = 1f;
+                ApplyInterpolatedVisual(1f);
+            }
+            else if (changed && !hovered)
+            {
+                ResetVisual();
+            }
+        }
+
+        private void SyncVisualImmediate()
+        {
+            if (!initialized) return;
+            if (selected)
+            {
+                t = 1f;
+                ApplyInterpolatedVisual(1f);
+            }
+            else
+            {
+                ResetVisual();
+            }
+        }
+
+        private void ApplyInterpolatedVisual(float e)
+        {
+            float scale = Mathf.Lerp(1f, hoverScale, e) * (pressed ? 0.97f : 1f);
+            transform.localScale = baseScale * scale;
+            if (rt != null && Mathf.Abs(shiftRight) > 0.001f) rt.anchoredPosition = basePosition + new Vector2(shiftRight * e, 0f);
+
+            if (changeColor)
+            {
+                if (background != null) background.color = Color.Lerp(baseColor, hoverColor, e);
+                if (frame != null) frame.SetBaseColor(Color.Lerp(baseFrameColor, hoverFrameColor, e));
+            }
         }
 
         private void ResetVisual()

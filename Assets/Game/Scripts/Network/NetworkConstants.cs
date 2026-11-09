@@ -22,6 +22,7 @@ namespace Game.Billiards.Network
         public const string PROP_SPIN_SEED = "ss";
         public const string PROP_BREAK_METHOD = "bm";
         public const string PROP_RACK_INTRO = "ri";
+        public const string PROP_SKILL_MODE = "sm";       // 1 = phòng chế độ Đấu Tuyệt Kỹ
 
         // Room States
         public const string STATE_WAITING = "Waiting";
@@ -51,6 +52,15 @@ namespace Game.Billiards.Network
         public const byte EVENT_LAG_SHOT_LOCK = 120;      // Chốt cú đánh Đua Băng (hướng + lực) để 2 bi xuất phát cùng lúc (SendReliable)
         public const byte EVENT_LAG_RESULT = 121;         // Master -> Client: Kết quả chấm điểm Đua Băng authoritative (SendReliable)
         public const byte EVENT_EMOJI_REACTION = 122;     // Đồng bộ thả Emoji động thời gian thực trong trận Online (SendReliable)
+        public const byte EVENT_SKILL_DRAFT_PICK = 123;   // Chế độ Tuyệt Kỹ: lá bài mỗi người chọn đầu trận
+        public const byte EVENT_SKILL_ACTIVATE = 124;     // Chế độ Tuyệt Kỹ: kích hoạt chiêu (kèm tham số đặt bẫy)
+        public const byte EVENT_SKILL_TRAP_SKIP = 125;    // Chế độ Tuyệt Kỹ: bỏ qua pha bày bẫy cuối lượt
+        public const byte EVENT_SKILL_MANUAL_STOP = 126;  // Chế độ Tuyệt Kỹ: bấm F phanh bi cái (Phanh Từ Trường)
+        public const byte EVENT_SKILL_PLACEMENT_START = 127;   // Chế độ Tuyệt Kỹ: bắt đầu 15s đặt kỹ năng (Tường Băng, Bẫy Trọng Trường, Phong Ấn, Hoán Vị)
+        public const byte EVENT_SKILL_PLACEMENT_TIMEOUT = 128; // Chế độ Tuyệt Kỹ: hết 15s chưa đặt kỹ năng -> mất hiệu lực, hồi chiêu & chuyển lượt
+        public const byte EVENT_SKILL_AEGIS_RESCUE = 129;      // Chế độ Tuyệt Kỹ: Khiên Miễn Phạt kích hoạt hóa giải lỗi & hồi sinh bi cái
+
+        public const string SKILL_ROOM_PREFIX = "SKILL";
 
         // Helper sinh mã phòng ngẫu nhiên (VD: "POOL-8821")
         public static string GenerateRoomId()
@@ -58,6 +68,13 @@ namespace Game.Billiards.Network
             var rnd = new System.Random();
             int num = rnd.Next(1000, 9999);
             return $"POOL-{num}";
+        }
+
+        public static string GenerateSkillRoomId()
+        {
+            var rnd = new System.Random();
+            int num = rnd.Next(1000, 9999);
+            return $"{SKILL_ROOM_PREFIX}-{num}";
         }
     }
 }

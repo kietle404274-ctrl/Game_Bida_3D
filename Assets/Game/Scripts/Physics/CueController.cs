@@ -173,7 +173,22 @@ namespace Game.Billiards.Physics
 
         public void TriggerStrikeAnimation(System.Action onImpactCallback)
         {
+            if (cueStickRoot == null) cueStickRoot = transform;
             if (cueStickRoot == null)
+            {
+                onImpactCallback?.Invoke();
+                return;
+            }
+
+            // Đảm bảo cây cơ được bật active trước khi chạy Coroutine (ví dụ vừa thoát khỏi chế độ chọn bi Hoán Đổi Lượng Tử)
+            if (!isAiming || !cueStickRoot.gameObject.activeSelf)
+            {
+                SetAimingState(true);
+                UpdateAim(currentAimDirection.sqrMagnitude > 0.001f ? currentAimDirection : Vector3.forward,
+                          currentPower01 > 0.01f ? currentPower01 : 0.25f);
+            }
+
+            if (!isActiveAndEnabled || !gameObject.activeInHierarchy)
             {
                 onImpactCallback?.Invoke();
                 return;

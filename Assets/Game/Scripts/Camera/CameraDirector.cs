@@ -11,7 +11,9 @@ namespace Game.Billiards.Camera
         ShotFollow,
         OpponentView,
         TopDown,
-        PocketCloseup
+        PocketCloseup,
+        /// <summary>Thiên Nhãn (Mắt Thần Tiên Tri): nhìn thẳng từ trên xuống toàn bàn, trục dài bàn nằm ngang màn hình.</summary>
+        OracleOverhead
     }
 
     public class CameraDirector : MonoBehaviour
@@ -285,6 +287,57 @@ namespace Game.Billiards.Camera
             topDownYaw += mouseDeltaX * mouseSensitivity;
         }
 
+        // ---------------- Thiên Nhãn (Mắt Thần Tiên Tri) ----------------
+        private Vector3 overheadPosition;
+        private Quaternion overheadRotation;
+        public bool IsOracleOverhead => currentState == CameraState.OracleOverhead;
+        public Vector3 TableCenter => tableCenter;
+
+        /// <summary>Bật Thiên Nhãn: camera đặt trên tâm bàn nhìn thẳng xuống, tự căn độ cao để thấy trọn bàn.</summary>
+        public void SwitchToOracleOverhead()
+        {
+            if (currentState == CameraState.OracleOverhead) return;
+            ClearPocketCameraLock();
+            overheadRotation = Quaternion.Euler(90f, 0f, 0f); // màn hình: phải = +X (trục dài bàn), lên = +Z
+            float d = ComputeFitDistance(overheadRotation);
+            overheadPosition = tableCenter + Vector3.up * d;
+
+            var cam = MainCamera;
+            if (cam != null)
+            {
+                if (!hasSavedCameraLens)
+                {
+                    savedNearClipPlane = cam.nearClipPlane;
+                    savedFieldOfView = cam.fieldOfView;
+                    hasSavedCameraLens = true;
+                }
+                // Cắt bỏ đèn treo / vật thể nằm giữa camera và mặt bàn
+                cam.nearClipPlane = Mathf.Max(0.3f, d - 0.45f);
+            }
+            currentState = CameraState.OracleOverhead;
+        }
+
+        /// <summary>Tắt Thiên Nhãn và quay về góc ngắm sau bi cái (giữ nguyên hướng ngắm).</summary>
+        public void ExitOracleOverhead()
+        {
+            if (currentState != CameraState.OracleOverhead) return;
+            RestoreCameraLensIfNeeded();
+            currentState = CameraState.Aim;
+        }
+
+        /// <summary>Đặt trực tiếp hướng ngắm (độ, quanh trục Y). Dùng cho Thiên Nhãn: cơ chĩa từ bi cái về tâm ngắm.</summary>
+        public void SetAimYaw(float yawDeg)
+        {
+            currentYaw = yawDeg;
+        }
+
+        private void UpdateOracleOverheadCamera()
+        {
+            float k = Time.deltaTime * 7f;
+            mainCamera.transform.position = Vector3.Lerp(mainCamera.transform.position, overheadPosition, k);
+            mainCamera.transform.rotation = Quaternion.Slerp(mainCamera.transform.rotation, overheadRotation, k);
+        }
+
         /// <summary>
         /// LÆ°á»£t Ä‘á»‘i thá»§: camera Ä‘áº·t á»Ÿ cuá»‘i bÃ n (phÃ­a sau bÄƒng ngáº¯n), nhÃ¬n dá»c theo chiá»u dÃ i bÃ n,
         /// khoáº£ng cÃ¡ch Ä‘Æ°á»£c tá»± tÃ­nh Ä‘á»ƒ toÃ n bá»™ máº·t bÃ n náº±m trá»n trong khung hÃ¬nh. Camera Ä‘á»©ng yÃªn vÃ  khÃ´ng cho xoay.
@@ -515,6 +568,10 @@ namespace Game.Billiards.Camera
 
                 case CameraState.PocketCloseup:
                     UpdatePocketCloseupCamera();
+                    break;
+
+                case CameraState.OracleOverhead:
+                    UpdateOracleOverheadCamera();
                     break;
             }
 

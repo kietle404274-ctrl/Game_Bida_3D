@@ -234,8 +234,8 @@ namespace Game.Billiards.Match
                 var rb = b.GetComponent<Rigidbody>();
                 if (rb != null) rb.interpolation = interp[i];
             }
-            if (rack != null) Destroy(rack);
-            if (overlay != null) Destroy(overlay);
+            if (rack != null) { rack.SetActive(false); Destroy(rack); }
+            if (overlay != null) { overlay.SetActive(false); Destroy(overlay); }
 
             if (cueBall != null)
             {

@@ -23,6 +23,12 @@ namespace Game.Billiards.Physics
 
         public event Action<int, BallController> OnPocketTriggered;
 
+        /// <summary>Tuyệt Kỹ "Phong Ấn Lỗ Đấu": trả về true nếu lỗ (pocketId) đang bị phong ấn với quả bi này.</summary>
+        public static Func<int, BallController, bool> SkillPocketBlocked;
+
+        /// <summary>Tuyệt Kỹ "Lỗ Hút Từ Tính": bán kính bắt bi cộng thêm (m) cho quả bi này.</summary>
+        public static Func<int, BallController, float> SkillCaptureBonus;
+
         private void Awake()
         {
             bool isCorner = (pocketId != 2 && pocketId != 3);
@@ -91,6 +97,14 @@ namespace Game.Billiards.Physics
                 if (ball.IsEightBall && EightBallPocketPredictor.ActivePredictedPocketId == pocketId)
                 {
                     effective *= 1.08f;
+                }
+                if (SkillCaptureBonus != null)
+                {
+                    effective += Mathf.Max(0f, SkillCaptureBonus(pocketId, ball));
+                }
+                if (SkillPocketBlocked != null && SkillPocketBlocked(pocketId, ball))
+                {
+                    return;
                 }
                 if (dist <= effective)
                 {

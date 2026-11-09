@@ -165,6 +165,11 @@ namespace Game.Billiards.UI
         private void Update()
         {
             if (OnlineChatUI.IsChatOpen || OnlineChatUI.IsTyping || OnlineEmojiController.IsPickerOpen) return;
+            if (Skills.SkillMatchController.IsGameplayInputLocked || Match.LagForBreakController.IsRunning)
+            {
+                if (isOpen) SetOpen(false);
+                return;
+            }
 
             if (!isOpen)
             {

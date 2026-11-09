@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -149,7 +149,7 @@ namespace Game.Billiards.Core
             { "foul_badge", new[] { "LỖI", "FOUL", "FAUTE", "FALTA", "ファウル", "파울", "犯规" } },
             { "foul_sub", new[] { "ĐỐI THỦ ĐƯỢC ĐẶT BI CÁI TỰ DO", "OPPONENT RECEIVES BALL IN HAND", "BILLE EN MAIN POUR L'ADVERSAIRE", "BOLA EN MANO PARA EL OPONENTE", "相手プレイヤーにフリーボール", "상대방 프리볼 획득", "对手获得手中球" } },
             { "foul_scratch", new[] { "BI CÁI RƠI LỖ", "CUE BALL SCRATCH", "BILLE BLANCHE EMPOCHÉE", "BOLA BLANCA ENTRADA", "スクラッチ（手玉落ち）", "스크래치 (큐볼 포켓)", "母球落袋犯规" } },
-            { "foul_wrong_ball", new[] { "ĐÁNH SAI BI ĐẦU TIÊN", "WRONG BALL FIRST", "MAUVAISE BILLE TOUCHÉE", "BOLA INCORRECTA", "ファーストヒットミス", "오구 타격 파울", "错击目标球犯规" } },
+            { "foul_wrong_ball", new[] { "ĐÁNH SAI BI MỤC TIÊU", "WRONG TARGET BALL", "MAUVAISE BILLE CIBLE", "BOLA OBJETIVO INCORRECTA", "的球ミス", "목적구 오타 파울", "击错目标球" } },
             { "foul_no_ball_hit", new[] { "KHÔNG CHẠM BI NÀO", "NO BALL HIT", "AUCUNE BILLE TOUCHÉE", "NINGUNA BOLA TOCADA", "ヒットなしファウル", "타격 없음 파울", "未击中任何球犯规" } },
             { "foul_no_rail", new[] { "KHÔNG BI NÀO CHẠM BĂNG", "NO RAIL AFTER CONTACT", "AUCUNE BILLE À LA BANDE", "NINGUNA BOLA TOCÓ BANDA", "クッション不達ファウル", "쿠션 미도달 파울", "碰库不足犯规" } },
             { "foul_illegal_break", new[] { "KHAI CUỘC KHÔNG HỢP LỆ", "ILLEGAL BREAK", "CASSE NON CONFORME", "SAQUE ILEGAL", "無効ブレイク", "무효 브레이크", "无效开球" } },
@@ -203,7 +203,7 @@ namespace Game.Billiards.Core
             { "stat_total_fouls", new[] { "Tổng lỗi", "Total Fouls", "Total fautes", "Total faltas", "総ファウル数", "총 파울 수", "犯规总数" } },
             { "stat_foul_rate", new[] { "Tỉ lệ lỗi", "Foul Rate", "Taux de fautes", "Tasa de faltas", "ファウル率", "파울율", "犯规率" } },
             { "stat_scratch_stat", new[] { "Bi cái vào lỗ", "Cue Ball Scratches", "Billes blanches tombées", "Blancas embocadas", "スクラッチ回数", "큐볼 포켓 횟수", "母球落袋" } },
-            { "stat_wrong_ball_stat", new[] { "Chạm sai bi", "Wrong Ball Hits", "Mauvaises billes", "Bolas incorrectas", "ファーストヒットミス", "오구 타격", "首碰错球" } },
+            { "stat_wrong_ball_stat", new[] { "Sai bi mục tiêu", "Wrong Target Ball", "Mauvaise bille cible", "Bola objetivo incorrecta", "的球ミス", "목적구 오타", "击错目标球" } },
             { "stat_no_rail_stat", new[] { "Không chạm băng", "No Rail Fouls", "Bande non touchée", "Sin banda", "クッション不達", "쿠션 미도달", "未碰库" } },
             { "stat_timeout_stat", new[] { "Hết giờ", "Timeouts", "Temps dépassé", "Tiempos agotados", "タイムオーバー", "시간 초과", "超时" } },
             { "stat_other_fouls", new[] { "Lỗi khác", "Other Fouls", "Autres fautes", "Otras faltas", "その他のファウル", "기타 파울", "其他犯规" } },
@@ -255,7 +255,7 @@ namespace Game.Billiards.Core
                 "• 开放球局时，选手可首先击打除8号黑球外的任意花色球（全色1-7或花色9-15）。\n• 开球后首次合法入袋的目标球决定双方球组。\n• 打入全色球的选手获得全色球组（1-7），对手获得花色球组（9-15）。"
             } },
             { "rules_tab_3_desc", new[] {
-                "• <b>Thứ tự chạm bi:</b> Sau khi đã gán nhóm, bi cái phải chạm vào bi thuộc nhóm của mình trước tiên. Chạm bi đối thủ hoặc bi 8 trước sẽ bị phạt lỗi WrongBallFirst.\n• <b>Không chạm bi nào:</b> Bi cái không chạm bất kỳ bi nào (chỉ chạm băng) bị phạt lỗi Không Chạm Bi Nào (No Ball Hit).\n• <b>Quy tắc chạm băng:</b> Sau khi bi cái tiếp xúc bi mục tiêu hợp lệ, phải có ít nhất một bi chạm băng hoặc vào lỗ. Nếu không sẽ bị phạt lỗi NoRailAfterContact.\n• <b>Hết giờ (Shot Clock Expired):</b> Không thực hiện cú đánh khi hết thời gian cho phép.\n• <b>Hình phạt:</b> Mọi lỗi phạm quy đều trao cho đối thủ quyền Đặt Bi Tự Do Trên Toàn Bàn (Ball-in-Hand Anywhere on Table).",
+                "• <b>Thứ tự chạm bi:</b> Sau khi đã gán nhóm, bi cái phải chạm vào bi thuộc nhóm của mình trước tiên. Chạm bi đối thủ hoặc bi 8 trước sẽ bị phạt lỗi Sai Bi Mục Tiêu.\n• <b>Không chạm bi nào:</b> Bi cái không chạm bất kỳ bi nào (chỉ chạm băng) bị phạt lỗi Không Chạm Bi Nào (No Ball Hit).\n• <b>Quy tắc chạm băng:</b> Sau khi bi cái tiếp xúc bi mục tiêu hợp lệ, phải có ít nhất một bi chạm băng hoặc vào lỗ. Nếu không sẽ bị phạt lỗi NoRailAfterContact.\n• <b>Hết giờ (Shot Clock Expired):</b> Không thực hiện cú đánh khi hết thời gian cho phép.\n• <b>Hình phạt:</b> Mọi lỗi phạm quy đều trao cho đối thủ quyền Đặt Bi Tự Do Trên Toàn Bàn (Ball-in-Hand Anywhere on Table).",
                 "• <b>Contact Order:</b> Must hit own group ball first. Hitting opponent's ball or 8-ball first is a foul.\n• <b>No Ball Hit:</b> Cue ball touching no ball at all (rails only) is a No Ball Hit foul.\n• <b>Rail Rule:</b> After legal contact, at least one ball must hit a cushion or be pocketed.\n• <b>Timeout:</b> Failing to shoot before shot clock expires is a foul.\n• <b>Penalty:</b> All fouls award opponent Ball-in-Hand anywhere on the table.",
                 "• <b>Ordre de contact :</b> Toucher d'abord une bille de son groupe. Toucher une bille adverse ou la 8 est une faute.\n• <b>Aucune bille touchée :</b> La blanche ne touchant aucune bille (bandes seulement) est une faute.\n• <b>Règle de bande :</b> Après impact, au moins une bille doit toucher une bande ou être empochée.\n• <b>Temps écoulé :</b> Dépasser le temps limite constitue une faute.\n• <b>Pénalité :</b> Toute faute donne bille en main sur toute la table à l'adversaire.",
                 "• <b>Orden de impacto:</b> Debe golpear primero una bola de su grupo. Tocar una bola rival o la 8 es falta.\n• <b>Ninguna bola tocada:</b> Si la blanca no toca ninguna bola (solo bandas) es falta.\n• <b>Regla de banda:</b> Tras el impacto, al menos una bola debe tocar banda o embocarse.\n• <b>Tiempo:</b> Agotar el reloj de tiro es falta.\n• <b>Penalización:</b> Toda falta otorga bola en mano en toda la mesa al oponente.",

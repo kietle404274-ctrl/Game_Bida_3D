@@ -1238,8 +1238,8 @@ namespace Game.Billiards.UI
                 lastTypingFrame = Time.frameCount;
             }
 
-            // Phím tắt nhanh bật/tắt Mic [M] và Loa [N] khi không đang gõ chữ trong ô Chat
-            if (!focused && !HudModalState.IsModalOpen)
+            // Phím tắt nhanh bật/tắt Mic [M] và Loa [N] khi không đang gõ chữ trong ô Chat và không đang chọn lá bài đầu trận
+            if (!focused && !HudModalState.IsModalOpen && !Skills.SkillDraftUI.IsRunning)
             {
                 if (UnityEngine.Input.GetKeyDown(KeyCode.M))
                 {
@@ -1260,6 +1260,12 @@ namespace Game.Billiards.UI
                 unreadPulseTimer += Time.unscaledDeltaTime * 5f;
                 float pulse = 0.5f + 0.5f * Mathf.Sin(unreadPulseTimer);
                 outerParallelogramFrame.SetBorderColor(Color.Lerp(OuterBorderBase, CyanBright, 0.35f + 0.65f * pulse));
+            }
+
+            if (Skills.SkillDraftUI.IsRunning)
+            {
+                if (isExpanded) SetExpanded(false);
+                return;
             }
 
             bool pressedChatKey = UnityEngine.Input.GetKeyDown(KeyCode.C);

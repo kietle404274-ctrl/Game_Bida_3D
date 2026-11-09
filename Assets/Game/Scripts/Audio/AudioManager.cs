@@ -181,7 +181,14 @@ namespace Game.Billiards.Audio
                         var sel = go.GetComponentInParent<Selectable>();
                         if (sel != null && (sel is Button || sel is Toggle) && sel.interactable && sel.isActiveAndEnabled)
                         {
-                            PlayButtonClick();
+                            if (sel.GetComponent<SuppressDefaultClickSound>() == null
+                                && !sel.name.StartsWith("Card_")
+                                && sel.name != "BtnLock"
+                                && sel.name != "ZoomDim"
+                                && !sel.name.StartsWith("BtnPreview"))
+                            {
+                                PlayButtonClick();
+                            }
                             break;
                         }
                     }
@@ -367,10 +374,22 @@ namespace Game.Billiards.Audio
 
         public void PlayCueHit(float power01, bool isBreak = false)
         {
-            if (audioLibrary == null) return;
             if (ShouldSuppressBackgroundOnlineSfx()) return;
             if (Time.unscaledTime - lastCueHitTime < 0.22f) return;
             lastCueHitTime = Time.unscaledTime;
+
+            // Khi cơ thủ kích hoạt Tuyệt Kỹ Cú Đánh Siêu Thanh (Overdrive #04),
+            // phát âm thanh Tăng Lực Bắn (Tang_Luc_Ban.mp3) thay cho tiếng cơ chạm bi thông thường!
+            if (!isBreak && Skills.SkillMatchController.Instance != null
+                && Skills.SkillMatchController.Instance.ArmedBuff == Skills.SkillId.Overdrive)
+            {
+                float odVol = Mathf.Lerp(0.78f, 1.0f, Mathf.Clamp01(power01)) * sfxVolume;
+                RegisterSfxImpulse(odVol);
+                Skills.SkillAudio.PlayOverdriveCueStrike(power01);
+                return;
+            }
+
+            if (audioLibrary == null) return;
 
             if (isBreak && audioLibrary.BreakShotClip != null)
             {
@@ -747,6 +766,18 @@ namespace Game.Billiards.Audio
             src.PlayOneShot(s_edmRoomLeaveClip, vol);
         }
 
+        public void PlayProceduralSfx(AudioClip clip, float volumeScale = 1.0f, float pitch = 1.0f, bool useUiChannel = false)
+        {
+            if (clip == null) return;
+            var src = useUiChannel && uiSource != null ? uiSource : GetNextSfxSource();
+            if (src == null) return;
+
+            float vol = Mathf.Clamp01(sfxVolume * volumeScale);
+            RegisterSfxImpulse(vol * 0.5f);
+            src.pitch = Mathf.Clamp(pitch, 0.4f, 2.2f);
+            src.PlayOneShot(clip, vol);
+        }
+
         private static float SuperSawWave(float freq, float t)
         {
             // 5-voice detuned EDM SuperSaw (ấm, dày và sáng như synth Future Bass)
@@ -952,5 +983,12 @@ namespace Game.Billiards.Audio
             clip.SetData(data, 0);
             return clip;
         }
+    }
+
+    /// <summary>
+    /// Gắn lên Button/Toggle có hiệu ứng âm thanh riêng (như Lá Bài Tuyệt Kỹ) để tắt tiếng Click mặc định của hệ thống HUD.
+    /// </summary>
+    public class SuppressDefaultClickSound : MonoBehaviour
+    {
     }
 }

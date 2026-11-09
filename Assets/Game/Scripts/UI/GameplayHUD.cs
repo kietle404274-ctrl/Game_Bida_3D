@@ -395,8 +395,8 @@ namespace Game.Billiards.UI
 
         private void HandleKeyboardShortcuts()
         {
-            // Đang gõ chữ trong ô chat Online: tuyệt đối không kích hoạt phím tắt HUD (H, R, Tab, Esc)
-            if (OnlineChatUI.IsTyping) return;
+            // Đang gõ chữ trong ô chat Online hoặc đang rút/chọn lá bài đầu trận: tuyệt đối không kích hoạt phím tắt HUD (H, R, Tab, Esc)
+            if (OnlineChatUI.IsTyping || Skills.SkillDraftUI.IsRunning) return;
 
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
             {
@@ -526,6 +526,8 @@ namespace Game.Billiards.UI
         {
             if (matchStateManager == null || matchStateManager.State == null) return;
 
+            Skills.SkillMatchController.Instance?.NotifyTurnChangedImmediate(newPlayerIndex);
+
             MatchState state = matchStateManager.State;
             string currentPlayerName = state.players[newPlayerIndex].displayName;
 
@@ -537,14 +539,33 @@ namespace Game.Billiards.UI
                 callShotUI.RefreshCallShotOptions();
             }
 
-            // Banner trượt màu xanh lam từ góc trên bên trái dưới hub tên
+            // Nếu đang ở pha bày bẫy / đối thủ đang đặt kỹ năng (15s), hoãn thông báo chuyển lượt cho tới khi đặt xong
+            if (Skills.SkillMatchController.IsGameplayInputLocked)
+            {
+                return;
+            }
+
+            ShowCurrentTurnBanner();
+        }
+
+        public void ShowCurrentTurnBanner()
+        {
+            if (matchStateManager == null || matchStateManager.State == null) return;
+            int cur = matchStateManager.CurrentPlayerIndex;
+            string currentPlayerName = matchStateManager.State.players[cur].displayName;
             if (turnSlideBanner == null) turnSlideBanner = TurnSlideBannerUI.Ensure(this);
             if (turnSlideBanner != null)
             {
-                bool isLocalPlayer = (newPlayerIndex == GetLocalPlayerIndex());
+                bool isLocalPlayer = (cur == GetLocalPlayerIndex());
                 turnSlideBanner.ShowTurn(isLocalPlayer, currentPlayerName);
                 UpdateBreakPlacementBanner(isLocalPlayer);
             }
+        }
+
+        public static void ShowCurrentTurnBannerStatic()
+        {
+            var hud = FindObjectOfType<GameplayHUD>();
+            if (hud != null) hud.ShowCurrentTurnBanner();
         }
 
         private void UpdateBreakPlacementBanner(bool isLocalPlayer)

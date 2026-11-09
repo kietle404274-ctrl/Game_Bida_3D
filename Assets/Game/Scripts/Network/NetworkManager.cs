@@ -19,6 +19,7 @@ namespace Game.Billiards.Network
         public event Action<string> OnRoomCreated;
         public event Action<string> OnRoomJoined;
         public event Action<string> OnRoomJoinFailed;
+        public event Action<string, bool> OnRoomModeMismatchDetected;
         public event Action<string> OnRoomCreateFailed;
         public event Action OnLeftCurrentRoom;
         public event Action<Player> OnRemotePlayerJoined;
@@ -27,6 +28,10 @@ namespace Game.Billiards.Network
         public event Action<DisconnectCause> OnDisconnectedFromServer;
 
         public const string DEFAULT_REGION = "asia";
+        public const string PLAYER_PROP_SKILL_MODE = "psm";
+
+        private readonly System.Collections.Generic.Dictionary<string, bool> cachedLobbyRooms =
+            new System.Collections.Generic.Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
         private string pendingJoinRoomId;
         private bool hasPendingCreateRoom;
@@ -152,7 +157,41 @@ namespace Game.Billiards.Network
                 }
             }
 
+            // Nếu bắt đầu bằng "SKILL" nhưng dùng khoảng trắng, gạch dưới hoặc viết liền (VD: "SKILL 4842", "SKILL4842")
+            if (s.StartsWith("SKILL") && !s.StartsWith("SKILL-"))
+            {
+                string suffix = s.Substring(5).Trim(' ', '-', '_', ':');
+                if (!string.IsNullOrEmpty(suffix))
+                {
+                    return $"SKILL-{suffix}";
+                }
+            }
+
             return s;
+        }
+
+        /// <summary>Kiểm tra xem mã phòng đối lập (POOL-xxxx vs SKILL-xxxx) có đang tồn tại trên Lobby hay không.</summary>
+        public bool TryFindOppositeModeRoom(string candidateRoomId, bool currentLobbyIsSkill, out string oppositeRoomCode)
+        {
+            oppositeRoomCode = null;
+            if (string.IsNullOrWhiteSpace(candidateRoomId)) return false;
+            string s = candidateRoomId.Trim().ToUpperInvariant();
+            string digits = s;
+            if (s.StartsWith("POOL-")) digits = s.Substring(5);
+            else if (s.StartsWith("SKILL-")) digits = s.Substring(6);
+
+            string oppCode = (currentLobbyIsSkill ? "POOL-" : "SKILL-") + digits;
+            if (cachedLobbyRooms.TryGetValue(oppCode, out bool isSkill) && isSkill != currentLobbyIsSkill)
+            {
+                oppositeRoomCode = oppCode;
+                return true;
+            }
+            return false;
+        }
+
+        public void RaiseRoomModeMismatch(string roomCode, bool roomIsSkill)
+        {
+            OnRoomModeMismatchDetected?.Invoke(roomCode, roomIsSkill);
         }
 
         public void Connect(string playerName = "Cơ Thủ")
@@ -198,7 +237,10 @@ namespace Game.Billiards.Network
 
         public void CreateRoom(string customRoomId, MatchSettings settings)
         {
-            string roomId = string.IsNullOrEmpty(customRoomId) ? NetworkConstants.GenerateRoomId() : NormalizeRoomId(customRoomId);
+            bool skillMode = GameSession.LobbySkillModeSelected;
+            string roomId = string.IsNullOrEmpty(customRoomId)
+                ? (skillMode ? NetworkConstants.GenerateSkillRoomId() : NetworkConstants.GenerateRoomId())
+                : NormalizeRoomId(customRoomId);
 
             // Nếu Photon đang trong quá trình chuyển tiếp tới MasterServer (VD: đang ở NameServer hoặc vừa rời phòng cũ),
             // xếp hàng yêu cầu tạo phòng để tự động thực thi ngay khi OnConnectedToMaster hoàn tất!
@@ -218,6 +260,12 @@ namespace Game.Billiards.Network
             }
 
             hasPendingCreateRoom = false;
+
+            PhotonNetwork.LocalPlayer.SetCustomProperties(new ExitGames.Client.Photon.Hashtable
+            {
+                { PLAYER_PROP_AVATAR, AvatarLibrary.Wrap(PlayerProfile.AvatarIndex) },
+                { PLAYER_PROP_SKILL_MODE, skillMode ? 1 : 0 }
+            });
 
             RoomOptions options = new RoomOptions
             {
@@ -240,11 +288,12 @@ namespace Game.Billiards.Network
                 { NetworkConstants.PROP_P1_NAME, PhotonNetwork.NickName },
                 { NetworkConstants.PROP_P2_NAME, "" },
                 { NetworkConstants.PROP_P1_READY, true }, // Host mặc định sẵn sàng
-                { NetworkConstants.PROP_P2_READY, false }
+                { NetworkConstants.PROP_P2_READY, false },
+                { NetworkConstants.PROP_SKILL_MODE, skillMode ? 1 : 0 }
             };
 
             options.CustomRoomProperties = customProps;
-            options.CustomRoomPropertiesForLobby = new string[] { NetworkConstants.PROP_GAME_VERSION, NetworkConstants.PROP_ROOM_STATE };
+            options.CustomRoomPropertiesForLobby = new string[] { NetworkConstants.PROP_GAME_VERSION, NetworkConstants.PROP_ROOM_STATE, NetworkConstants.PROP_SKILL_MODE };
 
             Debug.Log($"[NetworkManager] Tạo phòng mới ID: {roomId} (Region: {PhotonNetwork.CloudRegion}, Race to: {settings.raceTarget}, Timer: {settings.shotTimer})");
             PhotonNetwork.CreateRoom(roomId, options, TypedLobby.Default);
@@ -283,6 +332,12 @@ namespace Game.Billiards.Network
                 return;
             }
 
+            PhotonNetwork.LocalPlayer.SetCustomProperties(new ExitGames.Client.Photon.Hashtable
+            {
+                { PLAYER_PROP_AVATAR, AvatarLibrary.Wrap(PlayerProfile.AvatarIndex) },
+                { PLAYER_PROP_SKILL_MODE, GameSession.LobbySkillModeSelected ? 1 : 0 }
+            });
+
             // Nếu Photon đang kết nối dở (đang ở NameServer hoặc đang chuyển về MasterServer),
             // lưu mã phòng lại và tự động JoinRoom ngay khi OnConnectedToMaster gọi về!
             if (!IsConnected)
@@ -299,9 +354,12 @@ namespace Game.Billiards.Network
             }
 
             pendingJoinRoomId = null;
+            lastAttemptedJoinRoomId = cleanId;
             Debug.Log($"[NetworkManager] Tham gia phòng ID: {cleanId} (Region: {PhotonNetwork.CloudRegion})...");
             PhotonNetwork.JoinRoom(cleanId);
         }
+
+        private string lastAttemptedJoinRoomId;
 
         public void LeaveRoom()
         {
@@ -465,6 +523,34 @@ namespace Game.Billiards.Network
                 hasPendingCreateRoom = false;
                 CreateRoom(pendingCreateRoomId, pendingCreateSettings);
             }
+            else if (!PhotonNetwork.InLobby && !PhotonNetwork.InRoom)
+            {
+                PhotonNetwork.JoinLobby(TypedLobby.Default);
+            }
+        }
+
+        public override void OnRoomListUpdate(System.Collections.Generic.List<RoomInfo> roomList)
+        {
+            if (roomList == null) return;
+            for (int i = 0; i < roomList.Count; i++)
+            {
+                var info = roomList[i];
+                if (info == null || string.IsNullOrEmpty(info.Name)) continue;
+                if (info.RemovedFromList || !info.IsOpen || info.MaxPlayers == 0)
+                {
+                    cachedLobbyRooms.Remove(info.Name);
+                }
+                else
+                {
+                    bool isSkill = info.Name.StartsWith("SKILL-", StringComparison.OrdinalIgnoreCase);
+                    if (info.CustomProperties != null &&
+                        info.CustomProperties.TryGetValue(NetworkConstants.PROP_SKILL_MODE, out object sm) && sm != null)
+                    {
+                        try { isSkill = Convert.ToInt32(sm) == 1; } catch { }
+                    }
+                    cachedLobbyRooms[info.Name] = isSkill;
+                }
+            }
         }
 
         public override void OnCreatedRoom()
@@ -494,6 +580,26 @@ namespace Game.Billiards.Network
         public override void OnJoinedRoom()
         {
             Debug.Log($"[NetworkManager] Tham gia phòng thành công: {PhotonNetwork.CurrentRoom.Name}");
+
+            // Chặn vào nhầm loại phòng ở sảnh: popup Đấu Tuyệt Kỹ chỉ vào phòng Tuyệt Kỹ và ngược lại
+            if (!PhotonNetwork.IsMasterClient && IsInLobbyWaitingRoom())
+            {
+                bool roomIsSkill = false;
+                if (PhotonNetwork.CurrentRoom.CustomProperties != null &&
+                    PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(NetworkConstants.PROP_SKILL_MODE, out object smVal) && smVal != null)
+                {
+                    try { roomIsSkill = Convert.ToInt32(smVal) == 1; } catch { roomIsSkill = false; }
+                }
+                if (roomIsSkill != GameSession.LobbySkillModeSelected)
+                {
+                    string roomName = PhotonNetwork.CurrentRoom.Name;
+                    Debug.LogWarning($"[NetworkManager] Sai loại phòng ({roomName}, isSkill={roomIsSkill}). Rời phòng ngay và không phát âm thanh.");
+                    pendingMismatchRoomCode = roomName;
+                    pendingMismatchIsSkill = roomIsSkill;
+                    PhotonNetwork.LeaveRoom();
+                    return;
+                }
+            }
             
             // Nếu là client thứ 2 vào phòng, cập nhật tên và trạng thái
             if (!PhotonNetwork.IsMasterClient)
@@ -517,11 +623,44 @@ namespace Game.Billiards.Network
         public override void OnJoinRoomFailed(short returnCode, string message)
         {
             Debug.LogWarning($"[NetworkManager] Không thể tham gia phòng: {message} (Code: {returnCode})");
+            if (returnCode == ErrorCode.GameDoesNotExist && !string.IsNullOrEmpty(lastAttemptedJoinRoomId))
+            {
+                if (TryFindOppositeModeRoom(lastAttemptedJoinRoomId, GameSession.LobbySkillModeSelected, out string oppCode))
+                {
+                    OnRoomModeMismatchDetected?.Invoke(oppCode, !GameSession.LobbySkillModeSelected);
+                    return;
+                }
+            }
             OnRoomJoinFailed?.Invoke(message);
+        }
+
+        private static bool IsPlayerMatchingRoomSkillMode(Player p)
+        {
+            if (p == null || PhotonNetwork.CurrentRoom?.CustomProperties == null) return true;
+            bool roomIsSkill = false;
+            if (PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(NetworkConstants.PROP_SKILL_MODE, out object rVal) && rVal != null)
+            {
+                try { roomIsSkill = Convert.ToInt32(rVal) == 1; } catch { }
+            }
+            if (p.CustomProperties != null && p.CustomProperties.TryGetValue(PLAYER_PROP_SKILL_MODE, out object pVal) && pVal != null)
+            {
+                try
+                {
+                    bool playerIsSkill = Convert.ToInt32(pVal) == 1;
+                    return playerIsSkill == roomIsSkill;
+                }
+                catch { }
+            }
+            return true;
         }
 
         public override void OnPlayerEnteredRoom(Player newPlayer)
         {
+            if (!IsPlayerMatchingRoomSkillMode(newPlayer))
+            {
+                Debug.LogWarning($"[NetworkManager] Bỏ qua người chơi {newPlayer?.NickName} do lệch chế độ phòng (không phát âm thanh).");
+                return;
+            }
             Debug.Log($"[NetworkManager] Người chơi {newPlayer.NickName} đã vào phòng.");
             if (IsInLobbyWaitingRoom() && Audio.AudioManager.Instance != null)
             {
@@ -532,6 +671,10 @@ namespace Game.Billiards.Network
 
         public override void OnPlayerLeftRoom(Player otherPlayer)
         {
+            if (!IsPlayerMatchingRoomSkillMode(otherPlayer))
+            {
+                return;
+            }
             Debug.Log($"[NetworkManager] Người chơi {otherPlayer.NickName} đã rời phòng.");
             
             // Nếu đang ở phòng chờ (STATE_WAITING) và máy này là MasterClient (hoặc vừa được đôn lên làm MasterClient khi chủ phòng cũ thoát):
@@ -627,7 +770,24 @@ namespace Game.Billiards.Network
         {
             Debug.Log("[NetworkManager] Đã rời phòng.");
             OnLeftCurrentRoom?.Invoke();
+            if (!string.IsNullOrEmpty(pendingMismatchRoomCode))
+            {
+                string code = pendingMismatchRoomCode;
+                bool isSkill = pendingMismatchIsSkill;
+                pendingMismatchRoomCode = null;
+                OnRoomModeMismatchDetected?.Invoke(code, isSkill);
+            }
+            else if (!string.IsNullOrEmpty(pendingJoinRejectMessage))
+            {
+                string msg = pendingJoinRejectMessage;
+                pendingJoinRejectMessage = null;
+                OnRoomJoinFailed?.Invoke(msg);
+            }
         }
+
+        private string pendingJoinRejectMessage;
+        private string pendingMismatchRoomCode;
+        private bool pendingMismatchIsSkill;
 
         public override void OnDisconnected(DisconnectCause cause)
         {

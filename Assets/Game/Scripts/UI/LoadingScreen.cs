@@ -146,8 +146,18 @@ namespace Game.Billiards.UI
             startTime = Time.unscaledTime;
             Transform root = transform;
 
-            string artPath = kind == Kind.MatchOnline ? "Loading/loading_online_duel" : "Loading/loading_ai_table";
-            artRect = LoadingUiKit.BuildArt(root, Resources.Load<Texture2D>(artPath));
+            bool isSkillMode = kind == Kind.MatchOnline && GameSession.IsSkillModeMatch;
+            Texture2D artTex = null;
+            if (isSkillMode)
+            {
+                artTex = Resources.Load<Texture2D>("Loading/loading_skill_duel");
+            }
+            if (artTex == null)
+            {
+                string artPath = kind == Kind.MatchOnline ? "Loading/loading_online_duel" : "Loading/loading_ai_table";
+                artTex = Resources.Load<Texture2D>(artPath);
+            }
+            artRect = LoadingUiKit.BuildArt(root, artTex);
 
             // lớp tối giúp chữ và thẻ nổi bật
             Image bottomShade = LoadingUiKit.NewImage(root, "BottomShade", LoadingUiKit.MakeGradient(false, 0.88f, 0.48f), Color.white);
@@ -180,14 +190,27 @@ namespace Game.Billiards.UI
         {
             GameSession session = GameSession.Instance;
             bool online = kind == Kind.MatchOnline;
+            bool isSkillMode = online && GameSession.IsSkillModeMatch;
 
-            Text mode = LoadingUiKit.NewText(root, "Mode", online ? (vi ? "ĐẤU ONLINE 1v1" : "ONLINE 1v1 DUEL") : (vi ? "ĐẤU VỚI MÁY" : "VS COMPUTER"),
-                54, Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            string modeTitle = isSkillMode
+                ? Skills.SkillLocalization.Get("loading_skill_title")
+                : (online ? (vi ? "ĐẤU ONLINE 1v1" : "ONLINE 1v1 DUEL") : (vi ? "ĐẤU VỚI MÁY" : "VS COMPUTER"));
+            Color titleColor = isSkillMode ? new Color(1f, 0.85f, 0.35f, 1f) : Gold;
+
+            if (isSkillMode)
+            {
+                BuildFallingSkillCards(root);
+            }
+
+            Text mode = LoadingUiKit.NewText(root, "Mode", modeTitle,
+                54, titleColor, TextAnchor.MiddleCenter, FontStyle.Bold);
             LoadingUiKit.PlaceCenter(mode.rectTransform, new Vector2(0f, 360f), new Vector2(1400f, 80f));
             mode.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(3f, -3f);
-            Image line = LoadingUiKit.NewImage(root, "GoldLine", null, Gold);
-            LoadingUiKit.PlaceCenter(line.rectTransform, new Vector2(0f, 318f), new Vector2(180f, 4f));
-            Text info = LoadingUiKit.NewText(root, "Info", BuildInfoLine(session), 22, Cyan, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Image line = LoadingUiKit.NewImage(root, "GoldLine", null, isSkillMode ? new Color(0.78f, 0.42f, 1f, 1f) : Gold);
+            LoadingUiKit.PlaceCenter(line.rectTransform, new Vector2(0f, 318f), new Vector2(220f, 4f));
+            string infoText = BuildInfoLine(session) + (isSkillMode ? ("   •   " + Skills.SkillLocalization.Get("skill_mode_btn")) : "");
+            Color infoCol = isSkillMode ? new Color(0.86f, 0.66f, 1f, 1f) : Cyan;
+            Text info = LoadingUiKit.NewText(root, "Info", infoText, 22, infoCol, TextAnchor.MiddleCenter, FontStyle.Bold);
             LoadingUiKit.PlaceCenter(info.rectTransform, new Vector2(0f, 282f), new Vector2(1400f, 34f));
 
             string n1, n2, s1, s2;
@@ -218,8 +241,8 @@ namespace Game.Billiards.UI
             Color accR = AvatarLibrary.AccentColor(a2);
 
             // hiệu ứng nền phía sau thẻ: tia sét + tàn lửa 2 bên
-            Color boltL = new Color(0.45f, 0.80f, 1f, 1f);
-            Color boltR = new Color(1f, 0.45f, 0.30f, 1f);
+            Color boltL = isSkillMode ? new Color(0.76f, 0.36f, 1f, 1f) : new Color(0.45f, 0.80f, 1f, 1f);
+            Color boltR = isSkillMode ? new Color(1f, 0.76f, 0.22f, 1f) : new Color(1f, 0.45f, 0.30f, 1f);
             bolts = new LightningGraphic[4];
             bolts[0] = BuildBolt(root, new Vector2(-104f, 10f), new Vector2(-350f, 14f), boltL, 26f);
             bolts[1] = BuildBolt(root, new Vector2(104f, 10f), new Vector2(350f, 6f), boltR, 26f);
@@ -326,6 +349,88 @@ namespace Game.Billiards.UI
                 float a = Mathf.Clamp01(life * 1.4f) * (0.6f + 0.4f * Mathf.Sin(t * 6f + e.phase));
                 Color c = e.img.color; c.a = a; e.img.color = c;
                 e.rt.anchoredPosition = new Vector2(e.x0 + Mathf.Sin(t * 2f + e.phase) * 10f, e.y);
+            }
+        }
+
+        private class FallingSkillCard
+        {
+            public RectTransform rt;
+            public Image img;
+            public Sprite frontSprite;
+            public Sprite backSprite;
+            public float x0, y, fallSpeed, swayAmp, swaySpeed, rotZ0, rotZSpeed, flipSpeed, phase, baseScale, baseAlpha;
+        }
+
+        private System.Collections.Generic.List<FallingSkillCard> fallingSkillCards;
+
+        private void BuildFallingSkillCards(Transform root)
+        {
+            GameObject holder = new GameObject("FallingSkillCards", typeof(RectTransform), typeof(CanvasGroup));
+            holder.transform.SetParent(root, false);
+            LoadingUiKit.PlaceCenter((RectTransform)holder.transform, Vector2.zero, new Vector2(1920f, 1080f));
+            var cg = holder.GetComponent<CanvasGroup>();
+            cg.blocksRaycasts = false;
+            cg.interactable = false;
+
+            fallingSkillCards = new System.Collections.Generic.List<FallingSkillCard>();
+            Sprite backSpr = Skills.SkillDefinitions.CardBackSprite();
+
+            float[] presetX = { -780f, -540f, -310f, -135f, 145f, 320f, 555f, 790f };
+            float[] presetY = { 340f, -210f, 250f, -310f, 290f, -190f, 360f, -260f };
+            float[] presetRot = { -22f, 18f, -14f, 26f, -19f, 15f, 24f, -16f };
+            float[] presetScale = { 0.44f, 0.36f, 0.40f, 0.34f, 0.35f, 0.42f, 0.38f, 0.45f };
+
+            for (int i = 0; i < presetX.Length; i++)
+            {
+                var def = Skills.SkillDefinitions.Get((i % Skills.SkillDefinitions.SkillCount) + 1);
+                Sprite frontSpr = def != null ? Skills.SkillDefinitions.CardSprite(def.Id) : backSpr;
+                var c = new FallingSkillCard
+                {
+                    frontSprite = frontSpr != null ? frontSpr : backSpr,
+                    backSprite = backSpr,
+                    x0 = presetX[i],
+                    y = presetY[i],
+                    fallSpeed = 28f + (i % 3) * 11f,
+                    swayAmp = 14f + (i % 4) * 5f,
+                    swaySpeed = 0.9f + (i % 3) * 0.25f,
+                    rotZ0 = presetRot[i],
+                    rotZSpeed = (i % 2 == 0 ? 1f : -1f) * (5f + (i % 3) * 2.5f),
+                    flipSpeed = 1.15f + (i % 4) * 0.22f,
+                    phase = i * 0.85f,
+                    baseScale = presetScale[i],
+                    baseAlpha = 0.42f + (i % 3) * 0.08f
+                };
+
+                c.img = LoadingUiKit.NewImage(holder.transform, "FallingCard_" + i, c.frontSprite, new Color(1f, 0.94f, 1f, c.baseAlpha));
+                c.img.preserveAspect = true;
+                c.rt = c.img.rectTransform;
+                c.rt.anchorMin = c.rt.anchorMax = new Vector2(0.5f, 0.5f);
+                c.rt.sizeDelta = new Vector2(260f, 374f);
+                fallingSkillCards.Add(c);
+            }
+        }
+
+        private void UpdateFallingSkillCards(float t, float dt)
+        {
+            if (fallingSkillCards == null) return;
+            for (int i = 0; i < fallingSkillCards.Count; i++)
+            {
+                var c = fallingSkillCards[i];
+                if (c.rt == null) continue;
+                c.y -= c.fallSpeed * dt;
+                if (c.y < -640f) c.y += 1280f;
+
+                float x = c.x0 + Mathf.Sin(t * c.swaySpeed + c.phase) * c.swayAmp;
+                c.rt.anchoredPosition = new Vector2(x, c.y);
+
+                float flipCos = Mathf.Cos(t * c.flipSpeed + c.phase);
+                if (c.img != null)
+                {
+                    c.img.sprite = flipCos >= 0f ? c.frontSprite : c.backSprite;
+                }
+                float scaleX = Mathf.Max(0.06f, Mathf.Abs(flipCos)) * c.baseScale;
+                c.rt.localScale = new Vector3(scaleX, c.baseScale, 1f);
+                c.rt.localRotation = Quaternion.Euler(0f, 0f, c.rotZ0 + Mathf.Sin(t * 0.8f + c.phase) * 8f);
             }
         }
 
@@ -730,6 +835,7 @@ namespace Game.Billiards.UI
                 }
                 if (embersGroup != null) embersGroup.alpha = v;
                 UpdateEmbers(t, dt);
+                UpdateFallingSkillCards(t, dt);
                 UpdateStrips(t, dt, v);
                 UpdateElectricAudio(t, v, anyBoltSurged);
             }

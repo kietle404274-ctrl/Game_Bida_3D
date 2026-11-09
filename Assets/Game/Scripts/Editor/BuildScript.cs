@@ -52,9 +52,14 @@ namespace Game.Billiards.Editor
             string flagPath = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "trigger_build.flag");
             if (!File.Exists(flagPath)) return;
 
-            if (EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode)
+            if (Application.isPlaying || EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode || BuildPipeline.isBuildingPlayer)
             {
-                EditorApplication.isPlaying = false;
+                if (EditorApplication.isPlaying)
+                {
+                    EditorApplication.isPlaying = false;
+                }
+                UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+                EditorApplication.QueuePlayerLoopUpdate();
                 return;
             }
 
@@ -87,7 +92,14 @@ namespace Game.Billiards.Editor
             }
             catch { }
 
-            RepairBallMaterialsInProjectAndActiveScene();
+            try
+            {
+                RepairBallMaterialsInProjectAndActiveScene();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[BuildScript] RepairBallMaterials warning: " + ex.Message);
+            }
 
             // Thực hiện build
             BuildToCustomPath(targetDir);
@@ -145,6 +157,7 @@ namespace Game.Billiards.Editor
             if (!Application.isPlaying)
             {
                 SyncBrandingAndAppIcon();
+                SyncSkillVfxTextures();
                 SyncAudioLibraryAssets();
                 CleanBurstDebugDirs(BuildOutputFolder);
                 SyncDocumentationToTaiLieu();
@@ -156,25 +169,48 @@ namespace Game.Billiards.Editor
 
         private static void SyncDocumentationToTaiLieu()
         {
-            try
+            // Tài liệu tại D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\TaiLieu đã được quản lý trực tiếp, không ghi đè từ Temp.
+        }
+
+        private static void SyncSkillVfxTextures()
+        {
+            string[] gwTexPaths =
             {
-                string taiLieuDir = @"D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\TaiLieu";
-                if (!Directory.Exists(taiLieuDir)) Directory.CreateDirectory(taiLieuDir);
-
-                string tempDir = Path.Combine(Directory.GetCurrentDirectory(), "Temp");
-                string srcMd = Path.Combine(tempDir, "Tai_Lieu_Toan_Tap_Co_Thu_Dai_Chien_3D.md");
-                if (File.Exists(srcMd))
+                "Assets/Resources/Textures/Skills/gw_base_abyss_and_nebula.png",
+                "Assets/Resources/Textures/Skills/gw_inner_photon_swirl.png",
+                "Assets/Resources/Textures/Skills/gw_runic_outer_rim.png",
+                "Assets/Resources/Textures/Skills/gw_ball_warp_ripple.png",
+                "Assets/Resources/Textures/Skills/od_railgun_plasma_halo.png",
+                "Assets/Resources/Textures/Skills/od_contact_flash.png"
+            };
+            var allSkillPaths = new System.Collections.Generic.List<string>(gwTexPaths);
+            for (int i = 1; i <= 12; i++)
+            {
+                allSkillPaths.Add($"Assets/Resources/Skills/SkillIcon_{i:00}.png");
+                allSkillPaths.Add($"Assets/Resources/Skills/SkillCard_{i:00}.png");
+            }
+            foreach (string p in allSkillPaths)
+            {
+                string full = Path.Combine(Directory.GetCurrentDirectory(), p);
+                if (!File.Exists(full)) continue;
+                AssetDatabase.ImportAsset(p, ImportAssetOptions.ForceSynchronousImport);
+                TextureImporter ti = AssetImporter.GetAtPath(p) as TextureImporter;
+                if (ti != null)
                 {
-                    File.Copy(srcMd, Path.Combine(taiLieuDir, "Huong_Dan_Toan_Tap_Co_Thu_Dai_Chien_3D.md"), true);
-                }
-
-                string srcDocx = Path.Combine(tempDir, "Huong_Dan_Toan_Tap_Co_Thu_Dai_Chien_3D.docx");
-                if (File.Exists(srcDocx))
-                {
-                    File.Copy(srcDocx, Path.Combine(taiLieuDir, "Huong_Dan_Toan_Tap_Co_Thu_Dai_Chien_3D.docx"), true);
+                    bool dirty = false;
+                    if (!ti.alphaIsTransparency) { ti.alphaIsTransparency = true; dirty = true; }
+                    if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+                    if (ti.filterMode != FilterMode.Bilinear) { ti.filterMode = FilterMode.Bilinear; dirty = true; }
+                    if (ti.anisoLevel < 8) { ti.anisoLevel = 8; dirty = true; }
+                    if (ti.maxTextureSize < 1024) { ti.maxTextureSize = 1024; dirty = true; }
+                    if (ti.textureCompression != TextureImporterCompression.Uncompressed)
+                    {
+                        ti.textureCompression = TextureImporterCompression.Uncompressed;
+                        dirty = true;
+                    }
+                    if (dirty) ti.SaveAndReimport();
                 }
             }
-            catch { }
         }
 
         private static void CleanBurstDebugDirs(string dir)
@@ -383,10 +419,28 @@ namespace Game.Billiards.Editor
                     options = BuildOptions.None
                 };
 
+                var capturedLogs = new System.Collections.Generic.List<string>();
+                Application.LogCallback logHandler = (condition, stackTrace, type) =>
+                {
+                    if (type == LogType.Error || type == LogType.Exception || type == LogType.Warning)
+                    {
+                        capturedLogs.Add($"[{type}] {condition}");
+                    }
+                };
+
                 Debug.Log($"[BuildScript] Đang đóng gói {Scenes.Length} scene vào {fullExecutablePath}...");
                 writeStatus("BUILDING...");
 
-                BuildReport report = BuildPipeline.BuildPlayer(buildPlayerOptions);
+                Application.logMessageReceived += logHandler;
+                BuildReport report;
+                try
+                {
+                    report = BuildPipeline.BuildPlayer(buildPlayerOptions);
+                }
+                finally
+                {
+                    Application.logMessageReceived -= logHandler;
+                }
                 BuildSummary summary = report.summary;
 
                 if (summary.result == BuildResult.Succeeded)
@@ -406,7 +460,11 @@ namespace Game.Billiards.Editor
                 else
                 {
                     var sb = new System.Text.StringBuilder();
-                    sb.Append($"FAILED ({summary.result}): Errors={summary.totalErrors}, Warnings={summary.totalWarnings}");
+                    sb.Append($"FAILED ({summary.result}): Errors={summary.totalErrors}, Warnings={summary.totalWarnings}, isPlaying={Application.isPlaying}/{EditorApplication.isPlaying}");
+                    foreach (var cl in capturedLogs)
+                    {
+                        sb.Append(" || ").Append(cl);
+                    }
                     if (report.steps != null)
                     {
                         foreach (var step in report.steps)

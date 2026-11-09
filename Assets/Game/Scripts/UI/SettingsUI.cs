@@ -68,7 +68,11 @@ namespace Game.Billiards.UI
             if (sfxVolumeSlider != null) sfxVolumeSlider.onValueChanged.AddListener(OnSfxVolumeChanged);
 
             if (surrenderButton != null) surrenderButton.onClick.AddListener(OnSurrenderClicked);
-            if (quitMatchButton != null) quitMatchButton.onClick.AddListener(OnQuitClicked);
+            if (quitMatchButton != null)
+            {
+                quitMatchButton.onClick.AddListener(OnQuitClicked);
+                UiIconLibrary.ApplyButtonIcon(quitMatchButton, UiIconLibrary.HomeLobby, new Color(0.82f, 0.94f, 1f, 1f), 24f, 30f);
+            }
 
             if (confirmYesButton != null) confirmYesButton.onClick.AddListener(ExecutePendingConfirm);
             if (confirmNoButton != null) confirmNoButton.onClick.AddListener(CancelConfirmDialog);

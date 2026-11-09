@@ -104,7 +104,7 @@ namespace Game.Billiards.UI
             // ---- Icon vector cho từng nút ----
             view.readyGlyph = StyleButton(readyButton, UiIconLibrary.Check, 17);
             StyleButton(startButton, UiIconLibrary.Play, 16);
-            StyleButton(leaveButton, UiIconLibrary.Exit, 16);
+            StyleButton(leaveButton, UiIconLibrary.LeavePortal, 16);
             StyleButton(copyButton, UiIconLibrary.Copy, 13);
             StyleButton(configButton, UiIconLibrary.Gear, 14);
 

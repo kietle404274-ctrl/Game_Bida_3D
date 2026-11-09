@@ -28,6 +28,12 @@ namespace Game.Billiards.Physics
 
         /// <summary>True nếu quả bi vừa nảy khỏi bi khác hoặc băng trong khoảng windowSec giây gần đây.</summary>
         public bool RecentlyBounced(float windowSec = 0.14f) => (Time.unscaledTime - lastAnyBounceTime) < windowSec;
+
+        /// <summary>Hệ số nhân lực cản lăn của bi cái do Tuyệt Kỹ (Cú Đánh Siêu Thanh giảm 70%). Mặc định 1.</summary>
+        public static float SkillCueRollingScale = 1f;
+
+        /// <summary>Hệ số nhân lực cản lăn riêng trên viên bi mục tiêu (Cú Đánh Siêu Thanh giảm 75% ma sát lăn cho viên bi mục tiêu đầu tiên). Mặc định 1.</summary>
+        public float SkillRollingFrictionScale { get; set; } = 1f;
         private static readonly Collider[] clusterHitsBuffer = new Collider[12];
         private static readonly Collider[] rackBreakHitsBuffer = new Collider[24];
         private static readonly BallController[] rackBallsBuffer = new BallController[16];
@@ -274,6 +280,7 @@ namespace Game.Billiards.Physics
             prevPosition = rb.position;
             prevVelocity = Vector3.zero;
             prevAngular = Vector3.zero;
+            SkillRollingFrictionScale = 1f;
             rb.Sleep();
         }
 
@@ -296,6 +303,7 @@ namespace Game.Billiards.Physics
 
             isPocketed = false;
             isAirborne = false;
+            SkillRollingFrictionScale = 1f;
             lastCushionResponseStep = -1;
             lastBallResponseStep = -1;
             lastCushionHitAudioTime = -10f;
@@ -530,6 +538,10 @@ namespace Game.Billiards.Physics
             {
                 float normalForce = rb.mass * 9.81f;
                 float frictionMagnitude = normalForce * physicsConfig.ClothFriction;
+                if (!IsCueBall && SkillRollingFrictionScale < 0.99f)
+                {
+                    frictionMagnitude *= SkillRollingFrictionScale;
+                }
 
                 // Khong cho luc ma sat vuot qua muc du de triet tieu van toc truot trong 1 buoc (chong rung quanh 0)
                 float maxStopForce = slipSpeed * rb.mass / (Time.fixedDeltaTime * 3.5f);
@@ -554,7 +566,8 @@ namespace Game.Billiards.Physics
 
                 // Lực cản lăn thực tế (Rolling Resistance, mu_r ~ 0.010 chuẩn WPA Tournament)
                 // Deceleration đều đặn, không giật, giúp bi giảm tốc mượt mà và dừng tự nhiên
-                float rollDecel = physicsConfig.RollingResistance * 9.81f;
+                float skillRollScale = IsCueBall ? SkillCueRollingScale : SkillRollingFrictionScale;
+                float rollDecel = physicsConfig.RollingResistance * 9.81f * skillRollScale;
                 Vector3 rollResistance = -v.normalized * (rb.mass * rollDecel);
                 rb.AddForce(rollResistance, ForceMode.Force);
             }
@@ -1281,6 +1294,80 @@ namespace Game.Billiards.Physics
         /// - Ma sát Coulomb tại băng (CushionFriction) chuyển xoáy ép-phê thành lực dọc băng (đổi góc nảy).
         /// Giả định PhysX cho băng có bounciness = 0 và friction = 0 nên toàn bộ phản hồi nằm ở đây.
         /// </summary>
+        /// <summary>
+        /// Sự kiện mỗi lần bi bật băng / má lỗ / tường Tuyệt Kỹ được giải xong (tham số: bi, tọa độ tâm bi tại điểm chạm).
+        /// Dùng cho công cụ đo sai số Mắt Thần [OracleVerify].
+        /// </summary>
+        public static event System.Action<BallController, Vector3> OnCushionBounceResolved;
+
+        private static readonly Collider[] toiOverlapHits = new Collider[16];
+
+        /// <summary>
+        /// Tọa độ mặt phẳng va chạm (dot(điểm trên mặt, n)) của BoxCollider băng / má lỗ / tường Tuyệt Kỹ theo pháp tuyến nXZ.
+        /// </summary>
+        public static float GetCushionPlaneOffset(Collider col, Vector3 contactPoint, Vector3 nXZ)
+        {
+            if (col is BoxCollider box)
+            {
+                Transform tr = box.transform;
+                Vector3 nLocal = tr.InverseTransformDirection(nXZ);
+                Vector3 half = box.size * 0.5f;
+                Vector3 localFace = box.center;
+                if (Mathf.Abs(nLocal.x) >= Mathf.Abs(nLocal.z))
+                    localFace.x += Mathf.Sign(nLocal.x) * half.x;
+                else
+                    localFace.z += Mathf.Sign(nLocal.z) * half.z;
+                Vector3 facePoint = tr.TransformPoint(localFace);
+                return facePoint.x * nXZ.x + facePoint.z * nXZ.z;
+            }
+            return contactPoint.x * nXZ.x + contactPoint.z * nXZ.z;
+        }
+
+        /// <summary>
+        /// Giải thời điểm chạm băng chính xác từ vị trí/vận tốc đầu bước (prevPosition, v0):
+        /// t = (khoảng cách tâm tới mặt băng − R) / tốc độ lao vào; tâm bi tại điểm chạm cách mặt băng đúng R;
+        /// vị trí mới = điểm chạm + vPost·(dt − t). Trả về false nếu vị trí mới không an toàn (đè bi khác / ngoài bàn).
+        /// </summary>
+        private bool TryComputeCushionToiPosition(Collider col, Vector3 contactPoint, Vector3 nXZ, Vector3 v0, Vector3 vPost,
+            out Vector3 contactCenter, out Vector3 correctedPos)
+        {
+            contactCenter = rb.position;
+            correctedPos = rb.position;
+            if (col == null || physicsConfig == null) return false;
+
+            float R = physicsConfig.BallRadius;
+            float dt = Time.fixedDeltaTime;
+            float approach = -(v0.x * nXZ.x + v0.z * nXZ.z);
+            if (approach < 0.02f) return false;
+
+            float planeD = GetCushionPlaneOffset(col, contactPoint, nXZ);
+            Vector3 p0 = prevPosition;
+            float gap0 = (p0.x * nXZ.x + p0.z * nXZ.z) - planeD - R;   // > 0: còn cách mặt băng
+            float t = Mathf.Max(0f, gap0 / approach);
+            if (t > dt * 2f) return false;                               // báo chạm quá sớm bất thường -> giữ nguyên
+
+            Vector3 P = new Vector3(p0.x + v0.x * t, rb.position.y, p0.z + v0.z * t);
+            float sep = (P.x * nXZ.x + P.z * nXZ.z) - planeD;
+            if (sep < R) P += new Vector3(nXZ.x, 0f, nXZ.z) * (R - sep);  // đã lún từ đầu bước -> đẩy về đúng mặt băng
+
+            float tRem = Mathf.Max(0f, dt - t);
+            Vector3 np = new Vector3(P.x + vPost.x * tRem, rb.position.y, P.z + vPost.z * tRem);
+
+            // An toàn: không dịch quá xa vị trí PhysX hiện tại, không đè lên bi khác hay collider khác
+            if ((np - rb.position).sqrMagnitude > 0.12f * 0.12f) return false;
+            int hitCount = UnityEngine.Physics.OverlapSphereNonAlloc(np, R * 0.96f, toiOverlapHits, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hitCount; i++)
+            {
+                var h = toiOverlapHits[i];
+                if (h == null || h == sphereCollider || h.name == "ClothBedCollider") continue;
+                return false;
+            }
+
+            contactCenter = P;
+            correctedPos = np;
+            return true;
+        }
+
         private void HandleCushionCollisionResponse(Collision collision)
         {
             if (collision.contactCount == 0 || rb == null || physicsConfig == null)
@@ -1347,10 +1434,34 @@ namespace Game.Billiards.Physics
                 // dôi dư do PhysX tự sinh ra ở các góc cạnh/mép lỗ.
                 if (!rb.isKinematic)
                 {
+                    // Đặt lại vị trí theo ĐÚNG THỜI ĐIỂM CHẠM BĂNG (giống va chạm bi-bi): bi bật từ đúng mặt băng,
+                    // không phụ thuộc bi đã lún bao sâu / CCD dừng ở đâu / PhysX báo chạm sớm (contactOffset).
+                    Vector3 bouncePoint = rb.position;
+                    if (!chained && TryComputeCushionToiPosition(collision.collider, contact.point, nXZ, v0, vPost,
+                            out Vector3 contactCenter, out Vector3 correctedPos))
+                    {
+                        rb.position = correctedPos;
+                        bouncePoint = contactCenter;
+                    }
+
                     rb.velocity = vPost;
                     rb.angularVelocity = wPost;
                     lastCushionResponseStep = fixedStepIndex;
                     lastAnyBounceTime = Time.unscaledTime;
+                    OnCushionBounceResolved?.Invoke(this, bouncePoint);
+
+                    if (collision.collider != null)
+                    {
+                        string cName = collision.collider.gameObject.name;
+                        if (cName.StartsWith("Cushion_SkillIceWall"))
+                        {
+                            Skills.SkillAudio.PlayIceWallBounce(vn);
+                        }
+                        else if (cName.StartsWith("Cushion_SkillSeal"))
+                        {
+                            Skills.SkillAudio.PlayPocketSealDeflect();
+                        }
+                    }
                 }
             }
         }
@@ -1412,6 +1523,20 @@ namespace Game.Billiards.Physics
                 if (rightXZ.sqrMagnitude > 0.001f)
                 {
                     faceNormal = rightXZ.normalized;
+                }
+            }
+            else if (colName.StartsWith("Cushion_Skill") && collider != null)
+            {
+                // Tường băng / khiên phong ấn của Tuyệt Kỹ: BoxCollider dài theo X cục bộ, mỏng theo Z cục bộ.
+                // Chọn pháp tuyến mặt phẳng chuẩn của mặt hộp gần nhất để bi phản xạ như mặt băng phẳng tuyệt đối.
+                Vector3 local = collider.transform.InverseTransformDirection(nXZ);
+                Vector3 axis = Mathf.Abs(local.z) >= Mathf.Abs(local.x) * 0.35f
+                    ? collider.transform.forward * Mathf.Sign(local.z)
+                    : collider.transform.right * Mathf.Sign(local.x);
+                axis.y = 0f;
+                if (axis.sqrMagnitude > 0.001f)
+                {
+                    nXZ = axis.normalized;
                 }
             }
 

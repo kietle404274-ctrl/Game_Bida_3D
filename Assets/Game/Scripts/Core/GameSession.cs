@@ -46,6 +46,24 @@ namespace Game.Billiards.Core
 
         private const string AimGuidePrefKey = "AimGuide_Enabled";
 
+        /// <summary>
+        /// Sảnh chờ: popup Online hiện tại đang mở ở chế độ Đấu Tuyệt Kỹ (true) hay Đấu Online thường (false).
+        /// Dùng khi tạo / vào phòng để gắn cờ chế độ và chặn vào nhầm loại phòng.
+        /// </summary>
+        public static bool LobbySkillModeSelected { get; set; }
+
+        /// <summary>Trận đấu hiện tại là phòng Đấu Tuyệt Kỹ Online (đọc từ thuộc tính phòng Photon).</summary>
+        public static bool IsSkillModeMatch
+        {
+            get
+            {
+                if (!Photon.Pun.PhotonNetwork.InRoom || Photon.Pun.PhotonNetwork.CurrentRoom == null) return false;
+                var props = Photon.Pun.PhotonNetwork.CurrentRoom.CustomProperties;
+                if (props == null || !props.TryGetValue(Network.NetworkConstants.PROP_SKILL_MODE, out object v) || v == null) return false;
+                try { return System.Convert.ToInt32(v) == 1; } catch { return false; }
+            }
+        }
+
         /// <summary>Bật/tắt thước ngắm (lưu qua PlayerPrefs, mặc định bật).</summary>
         public static bool AimGuideEnabled
         {

@@ -50,6 +50,8 @@ namespace Game.Billiards.Input
         public CameraDirector CameraDirector => cameraDirector;
         public BallMovementMonitor MovementMonitor => movementMonitor;
         public bool IsAimingAllowed => isTurnActive && !isShotInProgress && !IsOpponentTurn() &&
+                                       !Match.LagForBreakController.IsRunning &&
+                                       !Skills.SkillMatchController.IsGameplayInputLocked &&
                                        (ballInHandController == null || !ballInHandController.IsActive) &&
                                        (movementMonitor == null || movementMonitor.AreAllBallsResting);
 
@@ -115,10 +117,10 @@ namespace Game.Billiards.Input
             {
                 ballInHandController.OnBallInHandConfirmed -= HandleBallInHandConfirmed;
                 ballInHandController.OnBallInHandConfirmed += HandleBallInHandConfirmed;
-                ballInHandController.InputBlockedPredicate = IsOpponentTurn;
+                ballInHandController.InputBlockedPredicate = () => IsOpponentTurn() || Skills.SkillMatchController.IsGameplayInputLocked;
             }
 
-            if (cueController != null && cameraDirector != null)
+            if (cueController != null && cameraDirector != null && !Skills.SkillDraftUI.IsRunning && !Match.LagForBreakController.IsRunning)
             {
                 cueController.SetAimingState(true);
                 cueController.UpdateAim(cameraDirector.AimDirection, currentPower01);
@@ -180,7 +182,7 @@ namespace Game.Billiards.Input
             {
                 ballInHandController.OnBallInHandConfirmed -= HandleBallInHandConfirmed;
                 ballInHandController.OnBallInHandConfirmed += HandleBallInHandConfirmed;
-                ballInHandController.InputBlockedPredicate = IsOpponentTurn;
+                ballInHandController.InputBlockedPredicate = () => IsOpponentTurn() || Skills.SkillMatchController.IsGameplayInputLocked;
             }
 
             if (turnManager != null)
@@ -284,6 +286,8 @@ namespace Game.Billiards.Input
 
         private void HandleTurnChanged(int newPlayerIndex)
         {
+            Skills.SkillMatchController.Instance?.NotifyTurnChangedImmediate(newPlayerIndex);
+
             isShotInProgress = false;
             if (IsBreakTurn())
             {
@@ -292,6 +296,17 @@ namespace Game.Billiards.Input
             ResetPowerToDefault();
             ResetCueContact();
             if (matchStateManager == null || matchStateManager.State == null) return;
+
+            // Khi đang trong pha bày bẫy hoặc đối thủ đang đặt kỹ năng (15s), giữ người nhận lượt ở chế độ người xem
+            if (Skills.SkillMatchController.IsGameplayInputLocked)
+            {
+                SetTurnActive(false);
+                if (cameraDirector != null)
+                {
+                    cameraDirector.SwitchToOpponentCamera();
+                }
+                return;
+            }
 
             bool opponentTurn = IsOpponentTurn();
             SetTurnActive(!opponentTurn);
@@ -394,14 +409,34 @@ namespace Game.Billiards.Input
         private void LateUpdate()
         {
             if (Match.LagForBreakController.IsRunning) return;
+            if (Skills.SkillMatchController.IsGameplayInputLocked)
+            {
+                if (cueController != null && cueController.IsVisible) cueController.SetAimingState(false);
+                return;
+            }
 
             // Chốt chặn: lượt đối thủ nhưng chưa tới pha ngắm (đang xử lý lỗi / đối thủ đặt bi)
             // thì cây cơ của người chơi phải ẩn hẳn. AI chỉ tự hiện cơ khi đã vào pha Aiming/BreakSetup.
-            if (cueController == null || !cueController.IsVisible || cueController.IsStriking) return;
+            if (cueController == null || cueController.IsStriking) return;
             if (matchStateManager == null || matchStateManager.State == null) return;
 
             var phase = matchStateManager.CurrentPhase;
             bool aimPhase = phase == MatchPhase.Aiming || phase == MatchPhase.BreakSetup;
+
+            // Khi vừa thoát khỏi pha chọn vị trí Tuyệt Kỹ (ví dụ Hoán Đổi Lượng Tử) trong lượt của mình -> tự động hiện lại cây cơ
+            if (!cueController.IsVisible)
+            {
+                if (aimPhase && IsAimingAllowed)
+                {
+                    cueController.SetAimingState(true);
+                    if (cameraDirector != null)
+                    {
+                        cueController.UpdateAim(cameraDirector.AimDirection, currentPower01);
+                    }
+                }
+                return;
+            }
+
             if (!aimPhase && IsOpponentTurn())
             {
                 cueController.SetAimingState(false);
@@ -411,6 +446,12 @@ namespace Game.Billiards.Input
         private void Update()
         {
             if (Match.LagForBreakController.IsRunning) return;
+            if (Skills.SkillDraftUI.IsRunning)
+            {
+                if (cueController != null && cueController.IsVisible) cueController.SetAimingState(false);
+                if (ballInHandController != null) ballInHandController.SetBreakPlacementVisuals(false);
+                return;
+            }
 
             if (ballInHandController != null)
             {
@@ -422,11 +463,15 @@ namespace Game.Billiards.Input
                     && !UI.HudModalState.IsModalOpen
                     && !UI.OnlineChatUI.IsChatOpen
                     && !UI.OnlineChatUI.IsTyping
-                    && !UI.OnlineEmojiController.IsPickerOpen;
+                    && !UI.OnlineEmojiController.IsPickerOpen
+                    && !Skills.SkillMatchController.IsGameplayInputLocked;
                 ballInHandController.SetBreakPlacementVisuals(showBreakArrows);
             }
 
             if (!IsAimingAllowed) return;
+
+            // Chế độ Tuyệt Kỹ: đang đặt bẫy / pha bày bẫy cuối lượt của đối thủ -> khóa ngắm, chỉnh lực và bắn
+            if (Skills.SkillMatchController.IsGameplayInputLocked) return;
 
             // Popup chọn điểm cơ đang mở (phím J): giữ nguyên cây cơ, chỉ chọn điểm rồi nhấn Enter
             if (contactSelector != null && contactSelector.IsOpen) return;
@@ -444,9 +489,94 @@ namespace Game.Billiards.Input
             }
 
             HandleBreakKitchenPlacement();
-            HandleAimRotation();
+            HandleOracleOverheadToggle();
+            if (cameraDirector != null && cameraDirector.IsOracleOverhead) HandleOracleOverheadAim();
+            else HandleAimRotation();
             HandlePowerAdjustment();
             HandleShootInput();
+        }
+
+        // ---------------- Thiên Nhãn (Mắt Thần Tiên Tri): Ctrl bật/tắt góc nhìn từ trên xuống ----------------
+        [Header("Oracle Overhead (Thiên Nhãn)")]
+        [Tooltip("Tốc độ di chuyển tâm ngắm ảo trên mặt bàn (m cho mỗi đơn vị trục chuột)")]
+        [SerializeField] private float overheadReticleSpeed = 0.022f;
+        private Vector3 overheadReticle;
+        private Match.BallManager oracleBallMgr;
+
+        private Match.BallManager GetOracleBallManager()
+        {
+            if (oracleBallMgr == null) oracleBallMgr = FindObjectOfType<Match.BallManager>();
+            return oracleBallMgr;
+        }
+
+        private static bool IsLocalOracleArmed()
+        {
+            var smc = Skills.SkillMatchController.Instance;
+            return smc != null && smc.IsLocalOracleSightArmed;
+        }
+
+        private void HandleOracleOverheadToggle()
+        {
+            if (cameraDirector == null) return;
+            bool armed = IsLocalOracleArmed();
+            bool ctrlDown = UnityEngine.Input.GetKeyDown(KeyCode.LeftControl) || UnityEngine.Input.GetKeyDown(KeyCode.RightControl);
+
+            if (cameraDirector.IsOracleOverhead)
+            {
+                if (!armed || ctrlDown)
+                {
+                    cameraDirector.ExitOracleOverhead();
+                }
+            }
+            else if (armed && ctrlDown && (ballInHandController == null || !ballInHandController.IsActive))
+            {
+                var bm = GetOracleBallManager();
+            var cue = bm != null ? bm.CueBall : null;
+                Vector3 cuePos = cue != null ? cue.transform.position : cameraDirector.TableCenter;
+                overheadReticle = ClampToTable(cuePos + cameraDirector.AimDirection * 0.45f, cuePos.y);
+                cameraDirector.SwitchToOracleOverhead();
+            }
+
+            UI.AimGuide.OracleOverheadActive = cameraDirector.IsOracleOverhead;
+            UI.AimGuide.OracleReticlePos = overheadReticle;
+        }
+
+        private static Vector3 ClampToTable(Vector3 p, float y)
+        {
+            return new Vector3(Mathf.Clamp(p.x, -1.13f, 1.13f), y, Mathf.Clamp(p.z, -0.60f, 0.60f));
+        }
+
+        /// <summary>
+        /// Ngắm ở Thiên Nhãn: chuột di chuyển tâm ngắm ảo trên mặt bàn (màn hình phải = +X, lên = +Z),
+        /// cây cơ luôn chĩa từ bi cái về phía tâm ngắm.
+        /// </summary>
+        private void HandleOracleOverheadAim()
+        {
+            if (UI.CursorToggle.IsCursorToggledByPlayer) return;
+            var bm = GetOracleBallManager();
+            var cue = bm != null ? bm.CueBall : null;
+            if (cue == null) return;
+            Vector3 cuePos = cue.transform.position;
+
+            float mouseX = UnityEngine.Input.GetAxis("Mouse X");
+            float mouseY = UnityEngine.Input.GetAxis("Mouse Y");
+            if (!UI.CueBallSpinWidgetUI.IsHovered && (Mathf.Abs(mouseX) > 0.0001f || Mathf.Abs(mouseY) > 0.0001f))
+            {
+                overheadReticle = ClampToTable(overheadReticle + new Vector3(mouseX, 0f, mouseY) * overheadReticleSpeed, cuePos.y);
+            }
+
+            Vector3 to = overheadReticle - cuePos;
+            to.y = 0f;
+            if (to.sqrMagnitude > 0.03f * 0.03f)
+            {
+                cameraDirector.SetAimYaw(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg);
+            }
+            UI.AimGuide.OracleReticlePos = overheadReticle;
+
+            if (cueController != null)
+            {
+                cueController.UpdateAim(cameraDirector.AimDirection, currentPower01);
+            }
         }
 
         /// <summary>
@@ -551,6 +681,9 @@ namespace Game.Billiards.Input
             // Ở lượt phá bi, người chơi cần nhấn Enter để chốt vị trí đặt bi trước khi nhấp chuột trái thực hiện cú đánh
             if (IsBreakTurn() && !isBreakPlacementConfirmed) return;
 
+            // Nếu frame hiện tại vừa tiêu thụ cú click chuột để chọn bi / đặt Tuyệt Kỹ -> không bắn
+            if (Skills.SkillMatchController.WasPlacementClickConsumedThisFrame) return;
+
             // Click chuột trái để bắn
             if (UnityEngine.Input.GetMouseButtonDown(0) && !UI.CueBallSpinWidgetUI.IsHovered)
             {
@@ -616,6 +749,9 @@ namespace Game.Billiards.Input
             // Kích hoạt animation cơ đẩy tới -> khi chạm bi thì tác dụng lực vật lý và chuyển camera rộng
             if (cueController != null)
             {
+                cueController.SetAimingState(true);
+                cueController.SetElevation(command.cueElevationDeg);
+                cueController.UpdateAim(command.direction, command.power01);
                 cueController.TriggerStrikeAnimation(() =>
                 {
                     if (shotExecutor != null)

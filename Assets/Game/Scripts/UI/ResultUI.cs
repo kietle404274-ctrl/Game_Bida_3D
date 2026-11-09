@@ -26,9 +26,21 @@ namespace Game.Billiards.UI
 
         private void Awake()
         {
-            if (nextRackButton != null) nextRackButton.onClick.AddListener(OnNextRackClicked);
-            if (rematchButton != null) rematchButton.onClick.AddListener(OnRematchClicked);
-            if (returnToLobbyButton != null) returnToLobbyButton.onClick.AddListener(OnReturnToLobbyClicked);
+            if (nextRackButton != null)
+            {
+                nextRackButton.onClick.AddListener(OnNextRackClicked);
+                UiIconLibrary.ApplyButtonIcon(nextRackButton, UiIconLibrary.Play, new Color(0.85f, 1f, 0.90f, 1f), 22f, 30f);
+            }
+            if (rematchButton != null)
+            {
+                rematchButton.onClick.AddListener(OnRematchClicked);
+                UiIconLibrary.ApplyButtonIcon(rematchButton, UiIconLibrary.Play, new Color(0.85f, 0.96f, 1f, 1f), 22f, 30f);
+            }
+            if (returnToLobbyButton != null)
+            {
+                returnToLobbyButton.onClick.AddListener(OnReturnToLobbyClicked);
+                UiIconLibrary.ApplyButtonIcon(returnToLobbyButton, UiIconLibrary.HomeLobby, new Color(0.82f, 0.94f, 1f, 1f), 24f, 30f);
+            }
 
             // Modal đã được builder để tắt sẵn. KHÔNG SetActive(false) ở đây: Awake chạy ngay khi modal được bật lần đầu và sẽ tự tắt modal.
         }
@@ -137,17 +149,20 @@ namespace Game.Billiards.UI
             AdvanceToNextRack();
         }
 
-        /// <summary>Chuyển sang ván mới: xếp lại bi đồng bộ cả Master &amp; Client trước hoạt cảnh Intro rồi bắt đầu ván.</summary>
+        /// <summary>Chuyển sang ván mới: xếp lại bi đồng bộ cả Master &amp; Client, chọn lại lá bài Tuyệt Kỹ (nếu ở chế độ Tuyệt Kỹ) trước hoạt cảnh Intro rồi bắt đầu ván.</summary>
         public void AdvanceToNextRack()
         {
             Hide();
             HudModalState.ForceOpen("result");
             var netMgr = FindObjectOfType<Network.NetworkMatchManager>();
+            int nextRackNo = (matchStateManager != null && matchStateManager.State != null) ? (matchStateManager.State.rackNumber + 1) : 2;
+            int rackSeed = (netMgr != null && netMgr.IsOnlineMatch)
+                ? (netMgr.ActiveMatchSeed + nextRackNo * 9973)
+                : (UnityEngine.Random.Range(1000, 999999) + nextRackNo * 9973);
+
             if (netMgr != null && netMgr.IsOnlineMatch)
             {
                 netMgr.ResetSyncStateForNewRack();
-                int nextRackNo = (matchStateManager != null && matchStateManager.State != null) ? (matchStateManager.State.rackNumber + 1) : 2;
-                int rackSeed = netMgr.ActiveMatchSeed + nextRackNo * 9973;
                 if (ballManager != null)
                 {
                     ballManager.ResetRack(BallManager.GenerateWpaRackBallNumbersStatic(rackSeed));
@@ -157,18 +172,52 @@ namespace Game.Billiards.UI
             {
                 ballManager.ResetRack();
             }
-            PlayIntroThen(() =>
+
+            Action startRackAfterDraft = () =>
             {
-                HudModalState.Release("result");
-                if (matchStateManager != null)
+                PlayIntroThen(() =>
                 {
-                    matchStateManager.StartNextRack();
-                }
-                if (netMgr != null && netMgr.IsOnlineMatch)
+                    HudModalState.Release("result");
+                    if (matchStateManager != null)
+                    {
+                        matchStateManager.StartNextRack();
+                    }
+                    if (netMgr != null && netMgr.IsOnlineMatch)
+                    {
+                        netMgr.UpdateInputPermissions();
+                    }
+                });
+            };
+
+            if (GameSession.IsSkillModeMatch)
+            {
+                int localIdx = (netMgr != null && netMgr.IsOnlineMatch)
+                    ? netMgr.LocalPlayerIndex
+                    : (Photon.Pun.PhotonNetwork.InRoom && !Photon.Pun.PhotonNetwork.IsMasterClient ? 1 : 0);
+                string pAName = (matchStateManager != null && matchStateManager.State != null && matchStateManager.State.players != null && matchStateManager.State.players.Length > 0)
+                    ? matchStateManager.State.players[0].displayName : "Player 1";
+                string pBName = (matchStateManager != null && matchStateManager.State != null && matchStateManager.State.players != null && matchStateManager.State.players.Length > 1)
+                    ? matchStateManager.State.players[1].displayName : "Player 2";
+                int draftSeed = unchecked(rackSeed + nextRackNo * 7919);
+
+                Skills.SkillDraftUI.Play(this, localIdx, draftSeed, pAName, pBName, (skillA, skillB) =>
                 {
-                    netMgr.UpdateInputPermissions();
-                }
-            });
+                    if (Skills.SkillMatchController.Instance != null)
+                    {
+                        Skills.SkillMatchController.Instance.ApplyNewRackDraft(skillA, skillB);
+                    }
+                    else
+                    {
+                        Skills.SkillMatchController.DraftedSkills[0] = skillA;
+                        Skills.SkillMatchController.DraftedSkills[1] = skillB;
+                    }
+                    startRackAfterDraft();
+                });
+            }
+            else
+            {
+                startRackAfterDraft();
+            }
         }
 
         /// <summary>Client nhận lệnh chuyển ván từ Master: đóng popup, xếp dàn bi đồng bộ rồi phát hoạt cảnh intro.</summary>
@@ -263,27 +312,53 @@ namespace Game.Billiards.UI
             Action<int> finishAndStartRack = resolvedBreaker =>
             {
                 HudModalState.ForceOpen("result");
+                int rackSeed = spinSeed > 0 ? (spinSeed + 9973) : UnityEngine.Random.Range(1000, 999999);
                 if (ballManager != null)
                 {
-                    int rackSeed = spinSeed > 0 ? (spinSeed + 9973) : UnityEngine.Random.Range(1000, 999999);
                     int[] syncedRack = BallManager.GenerateWpaRackBallNumbersStatic(rackSeed);
                     ballManager.ResetRack(syncedRack);
                 }
-                PlayIntroThen(() =>
+
+                Action beginMatchAfterDraft = () =>
                 {
-                    HudModalState.Release("result");
-                    if (matchStateManager != null)
+                    PlayIntroThen(() =>
                     {
-                        var st = matchStateManager.State;
-                        matchStateManager.Initialize(st.settings, pAName, pBName, pBIsAi, resolvedBreaker);
-                        matchStateManager.RaiseRackStarted();
-                    }
-                    var netMgr = FindObjectOfType<Network.NetworkMatchManager>();
-                    if (netMgr != null && netMgr.IsOnlineMatch)
+                        HudModalState.Release("result");
+                        if (matchStateManager != null)
+                        {
+                            var st = matchStateManager.State;
+                            matchStateManager.Initialize(st.settings, pAName, pBName, pBIsAi, resolvedBreaker);
+                            matchStateManager.RaiseRackStarted();
+                        }
+                        var netMgr = FindObjectOfType<Network.NetworkMatchManager>();
+                        if (netMgr != null && netMgr.IsOnlineMatch)
+                        {
+                            netMgr.UpdateInputPermissions();
+                        }
+                    });
+                };
+
+                if (GameSession.IsSkillModeMatch)
+                {
+                    int draftSeed = unchecked(rackSeed + 7919);
+                    Skills.SkillDraftUI.Play(this, localPlayerIdx, draftSeed, pAName, pBName, (skillA, skillB) =>
                     {
-                        netMgr.UpdateInputPermissions();
-                    }
-                });
+                        if (Skills.SkillMatchController.Instance != null)
+                        {
+                            Skills.SkillMatchController.Instance.ApplyNewRackDraft(skillA, skillB);
+                        }
+                        else
+                        {
+                            Skills.SkillMatchController.DraftedSkills[0] = skillA;
+                            Skills.SkillMatchController.DraftedSkills[1] = skillB;
+                        }
+                        beginMatchAfterDraft();
+                    });
+                }
+                else
+                {
+                    beginMatchAfterDraft();
+                }
             };
 
             var camDir = (inputCtrl != null && inputCtrl.CameraDirector != null)

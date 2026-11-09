@@ -792,7 +792,7 @@ namespace Game.Billiards.UI
 
             var bTxt = bTxtGo.GetComponent<Text>();
             bTxt.font = uiFont;
-            bTxt.text = "E";
+            bTxt.text = "G";
             bTxt.fontSize = 11;
             bTxt.fontStyle = FontStyle.Bold;
             bTxt.alignment = TextAnchor.MiddleCenter;
@@ -1212,10 +1212,14 @@ namespace Game.Billiards.UI
                 }
             }
 
-            // 1. Phím tắt [E] bật/tắt Khay Emoji và các phím [1]..[9], [0] khi Khay đang mở
-            if (!OnlineChatUI.IsTyping && !HudModalState.IsModalOpen)
+            // 1. Phím tắt [G] bật/tắt Khay Emoji (đổi từ E sang G để không trùng với Q/E xoay Tường Băng) và các phím [1]..[9], [0] khi Khay đang mở
+            if (Skills.SkillDraftUI.IsRunning || Skills.SkillMatchController.IsGameplayInputLocked)
             {
-                if (UnityEngine.Input.GetKeyDown(KeyCode.E))
+                if (isTrayOpen) SetTrayOpen(false);
+            }
+            else if (!OnlineChatUI.IsTyping && !HudModalState.IsModalOpen)
+            {
+                if (UnityEngine.Input.GetKeyDown(KeyCode.G))
                 {
                     ToggleTray();
                 }

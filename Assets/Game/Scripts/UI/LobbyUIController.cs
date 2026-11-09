@@ -152,6 +152,43 @@ namespace Game.Billiards.UI
                 BorderProgressGraphic frame = b.GetComponentInChildren<BorderProgressGraphic>(true);
                 if (frame != null) frame.SetBaseColor(QuitFrame);
             }
+
+            ApplyRedesignedLobbyIcons();
+        }
+
+        /// <summary>
+        /// Gán bộ Icon Vector 64x64 sắc nét mới cho các nút ở Sảnh Chính và Modal Online / Đấu Tuyệt Kỹ.
+        /// </summary>
+        private void ApplyRedesignedLobbyIcons()
+        {
+            // 1. Nút Thoát Game ở Menu Chính -> Nút Nguồn Công Nghệ + Mũi Tên Xuất (PowerExit)
+            if (quitGameButton != null)
+            {
+                UiIconLibrary.ApplyButtonIcon(quitGameButton, UiIconLibrary.PowerExit, new Color(1f, 0.84f, 0.86f, 1f), 25f, 30f);
+            }
+
+            // 2. Các nút trong Modal Online / Đấu Tuyệt Kỹ
+            if (createRoomButton != null)
+            {
+                UiIconLibrary.ApplyButtonIcon(createRoomButton, UiIconLibrary.CreateRoomBadge, new Color(0.75f, 1f, 0.88f, 1f), 26f, 32f);
+            }
+            if (joinRoomButton != null)
+            {
+                UiIconLibrary.ApplyButtonIcon(joinRoomButton, UiIconLibrary.JoinRoomArrow, new Color(0.80f, 0.94f, 1f, 1f), 22f, 24f);
+            }
+
+            if (onlineModalRoot != null)
+            {
+                Transform lobbySub = onlineModalRoot.transform.Find("LobbySubPanel");
+                if (lobbySub != null)
+                {
+                    Button backMenuBtn = lobbySub.Find("BtnBackMenu")?.GetComponent<Button>();
+                    if (backMenuBtn != null)
+                    {
+                        UiIconLibrary.ApplyButtonIcon(backMenuBtn, UiIconLibrary.HomeLobby, new Color(0.82f, 0.94f, 1f, 1f), 24f, 30f);
+                    }
+                }
+            }
         }
 
         private void ApplyHoverEffects()
@@ -401,6 +438,10 @@ namespace Game.Billiards.UI
                     selectedOnlineBreakMethod = current.firstBreakMethod;
                 }
                 SyncTickToggles();
+                if (popupAimToggle != null)
+                {
+                    popupAimToggle.gameObject.SetActive(!GameSession.LobbySkillModeSelected);
+                }
                 if (tableSelectorUI != null) tableSelectorUI.RefreshAllDisplays();
                 popup.SetActive(true);
                 popup.transform.SetAsLastSibling();
@@ -1369,6 +1410,14 @@ namespace Game.Billiards.UI
             {
                 tableSelectorUI.RefreshAllDisplays();
             }
+            if (skillModeMenuButton != null)
+            {
+                SetButtonText(skillModeMenuButton, Skills.SkillLocalization.Get("skill_mode_btn"));
+            }
+            if (skillInfoButton != null)
+            {
+                SetButtonText(skillInfoButton, Skills.SkillLocalization.Get("skill_info_btn"));
+            }
         }
 
         private static void SetButtonText(Button b, string val)
@@ -1407,6 +1456,7 @@ namespace Game.Billiards.UI
             // Main menu
             if (playVsAIButton != null) playVsAIButton.onClick.AddListener(ShowDifficultyModal);
             if (playOnlineButton != null) playOnlineButton.onClick.AddListener(ShowOnlineModal);
+            EnsureSkillModeEntry();
             if (settingsButton != null) settingsButton.onClick.AddListener(ShowSettingsModal);
             if (rulesButton != null) rulesButton.onClick.AddListener(ShowRulesModal);
             if (quitGameButton != null) quitGameButton.onClick.AddListener(ShowQuitModal);
@@ -1473,16 +1523,104 @@ namespace Game.Billiards.UI
 
         public void ShowOnlineModal()
         {
+            OpenOnlineModalInMode(false);
+        }
+
+        /// <summary>Mở popup Đấu Tuyệt Kỹ: dùng chung popup Online, đổi tiêu đề và hiện nút "Thông tin kỹ năng".</summary>
+        public void ShowSkillOnlineModal()
+        {
+            OpenOnlineModalInMode(true);
+        }
+
+        private void OpenOnlineModalInMode(bool skillMode)
+        {
+            GameSession.LobbySkillModeSelected = skillMode;
             HideAllModals();
             RefreshOnlineConfigSummary();
             if (onlineRoomUI != null)
             {
                 onlineRoomUI.OpenOnlinePanel();
+                onlineRoomUI.RefreshAllLocalizedTexts();
             }
             else
             {
                 if (onlineModalRoot != null) onlineModalRoot.SetActive(true);
                 if (onlineStatusText != null) onlineStatusText.text = LocalizationManager.Get("online_status_ready");
+            }
+            if (skillInfoButton != null) skillInfoButton.gameObject.SetActive(skillMode);
+            if (popupAimToggle != null) popupAimToggle.gameObject.SetActive(!skillMode);
+        }
+
+        private Button skillModeMenuButton;
+        private Button skillInfoButton;
+
+        /// <summary>
+        /// Thêm nút "ĐẤU TUYỆT KỸ" ngay dưới nút Đấu Online trên menu chính (nhân bản kiểu dáng nút Online, tông cam)
+        /// và nút "THÔNG TIN KỸ NĂNG" trong popup Online (chỉ hiện khi mở ở chế độ Tuyệt Kỹ).
+        /// </summary>
+        private void EnsureSkillModeEntry()
+        {
+            if (playOnlineButton != null && skillModeMenuButton == null)
+            {
+                Transform container = playOnlineButton.transform.parent;
+                GameObject clone = Instantiate(playOnlineButton.gameObject, container);
+                clone.name = "BtnPlaySkillMode";
+                clone.transform.SetSiblingIndex(playOnlineButton.transform.GetSiblingIndex() + 1);
+                skillModeMenuButton = clone.GetComponent<Button>();
+                skillModeMenuButton.onClick.RemoveAllListeners();
+                skillModeMenuButton.onClick.AddListener(ShowSkillOnlineModal);
+                TintToAmber(clone);
+                UiIconLibrary.ApplyButtonIcon(skillModeMenuButton, UiIconLibrary.SkillCards, new Color(1f, 0.90f, 0.65f, 1f), 25f, 30f);
+                SetButtonText(skillModeMenuButton, Skills.SkillLocalization.Get("skill_mode_btn"));
+
+                // Nới khung menu chính để chứa thêm 1 nút
+                RectTransform card = container != null ? container.parent as RectTransform : null;
+                if (card != null) card.sizeDelta = new Vector2(card.sizeDelta.x, card.sizeDelta.y + 71f);
+            }
+
+            if (onlineModalRoot != null && skillInfoButton == null)
+            {
+                Transform lobbySub = onlineModalRoot.transform.Find("LobbySubPanel");
+                Transform backBtn = lobbySub != null ? lobbySub.Find("BtnBackMenu") : null;
+                if (lobbySub != null && backBtn != null)
+                {
+                    GameObject info = Instantiate(backBtn.gameObject, lobbySub);
+                    info.name = "BtnSkillInfo";
+                    RectTransform rt = (RectTransform)info.transform;
+                    rt.anchoredPosition = new Vector2(0f, -10f);
+                    rt.sizeDelta = new Vector2(600f, 44f);
+                    skillInfoButton = info.GetComponent<Button>();
+                    skillInfoButton.onClick.RemoveAllListeners();
+                    skillInfoButton.onClick.AddListener(() =>
+                    {
+                        if (Audio.AudioManager.Instance != null) Audio.AudioManager.Instance.PlayButtonClick();
+                        Skills.SkillLibraryUI.Open(null);
+                    });
+                    TintToAmber(info);
+                    UiIconLibrary.ApplyButtonIcon(skillInfoButton, UiIconLibrary.SkillCards, new Color(1f, 0.90f, 0.65f, 1f), 25f, 30f);
+                    SetButtonText(skillInfoButton, Skills.SkillLocalization.Get("skill_info_btn"));
+                    info.SetActive(false);
+                }
+            }
+        }
+
+        /// <summary>Chuyển các màu nhấn (đủ bão hòa) của nút sang tông cam sẫm của chế độ Tuyệt Kỹ.</summary>
+        private static void TintToAmber(GameObject go)
+        {
+            foreach (var g in go.GetComponentsInChildren<Graphic>(true))
+            {
+                if (g is Text) continue;
+                Color c = g.color;
+                Color.RGBToHSV(c, out float h, out float s, out float v);
+                if (s < 0.25f) continue;
+                Color n = Color.HSVToRGB(0.075f, Mathf.Clamp01(s * 1.05f), v);
+                n.a = c.a;
+                g.color = n;
+            }
+            // Gỡ hiệu ứng hover nhân bản (đang giữ màu gốc xanh) để ApplyHoverEffects gắn lại theo màu cam mới
+            foreach (var hover in go.GetComponentsInChildren<UIHoverEffect>(true))
+            {
+                DestroyImmediate(hover);
             }
         }
 

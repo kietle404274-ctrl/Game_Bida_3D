@@ -20,6 +20,9 @@ namespace Game.Billiards.Physics
 
         public event Action<ShotCommand> OnShotExecuted;
 
+        /// <summary>Hệ số nhân xung lực bắn do Tuyệt Kỹ (Cú Đánh Siêu Thanh). Mặc định 1.</summary>
+        public static float SkillImpulseMultiplier = 1f;
+
         private void Awake()
         {
             if (breakPowerMultiplier > MaxBreakPowerMultiplier)
@@ -77,7 +80,7 @@ namespace Game.Billiards.Physics
 
             float shotPower = Mathf.Clamp01(command.power01);
             float breakMul = isBreakShot ? Mathf.Clamp(breakPowerMultiplier, 1f, MaxBreakPowerMultiplier) : 1f;
-            float impulseMagnitude = shotPower * physicsConfig.MaxShotImpulse * breakMul;
+            float impulseMagnitude = shotPower * physicsConfig.MaxShotImpulse * breakMul * Mathf.Max(0.1f, SkillImpulseMultiplier);
             Vector3 impulse = shotDir * impulseMagnitude;
 
             // Đảm bảo Rigidbody hoạt động ổn định và khóa hoàn toàn trục Y

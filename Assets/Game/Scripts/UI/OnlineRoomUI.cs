@@ -146,6 +146,7 @@ namespace Game.Billiards.UI
                 NetworkManager.Instance.OnRoomCreated += HandleRoomJoined;
                 NetworkManager.Instance.OnRoomJoined += HandleRoomJoined;
                 NetworkManager.Instance.OnRoomJoinFailed += HandleRoomJoinFailed;
+                NetworkManager.Instance.OnRoomModeMismatchDetected += ShowRoomModeMismatchPopup;
                 NetworkManager.Instance.OnRoomCreateFailed += HandleRoomCreateFailed;
                 NetworkManager.Instance.OnLeftCurrentRoom += HandleRoomLeft;
                 NetworkManager.Instance.OnRemotePlayerJoined += HandleRemotePlayerChanged;
@@ -163,6 +164,7 @@ namespace Game.Billiards.UI
                 NetworkManager.Instance.OnRoomCreated -= HandleRoomJoined;
                 NetworkManager.Instance.OnRoomJoined -= HandleRoomJoined;
                 NetworkManager.Instance.OnRoomJoinFailed -= HandleRoomJoinFailed;
+                NetworkManager.Instance.OnRoomModeMismatchDetected -= ShowRoomModeMismatchPopup;
                 NetworkManager.Instance.OnRoomCreateFailed -= HandleRoomCreateFailed;
                 NetworkManager.Instance.OnLeftCurrentRoom -= HandleRoomLeft;
                 NetworkManager.Instance.OnRemotePlayerJoined -= HandleRemotePlayerChanged;
@@ -320,6 +322,15 @@ namespace Game.Billiards.UI
 
         private void Update()
         {
+            if (mismatchPopupRoot != null && mismatchPopupRoot.activeSelf)
+            {
+                if (UnityEngine.Input.GetKeyDown(KeyCode.Return) || UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter) || UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+                {
+                    CloseRoomModeMismatchPopup();
+                    return;
+                }
+            }
+
             if (connectOverlay == null || onlineRootPanel == null || !onlineRootPanel.activeInHierarchy) return;
 
             ClientState state = PhotonNetwork.NetworkClientState;
@@ -413,6 +424,19 @@ namespace Game.Billiards.UI
         {
             string rawCode = (joinRoomCodeInput != null) ? joinRoomCodeInput.text.Trim() : "";
             string code = NetworkManager.NormalizeRoomId(rawCode);
+            bool inSkillLobby = GameSession.LobbySkillModeSelected;
+
+            // Kiểm tra nếu người chơi chỉ gõ chữ số (VD: "4829")
+            string digits = rawCode.Trim();
+            bool allDigits = digits.Length > 0;
+            foreach (char ch in digits) { if (!char.IsDigit(ch)) { allDigits = false; break; } }
+
+            // Popup Đấu Tuyệt Kỹ: chỉ nhập số thì tự thêm tiền tố "SKILL-"
+            if (inSkillLobby && allDigits)
+            {
+                code = $"{NetworkConstants.SKILL_ROOM_PREFIX}-{digits}";
+            }
+
             if (string.IsNullOrEmpty(code))
             {
                 if (connectionStatusText != null)
@@ -420,6 +444,29 @@ namespace Game.Billiards.UI
                     connectionStatusText.gameObject.SetActive(true);
                     connectionStatusText.text = $"<color=red>{LocalizationManager.Get("online_id_invalid")}</color>";
                 }
+                return;
+            }
+
+            // 1. Chặn ngay lập tức nếu nhập mã phòng của chế độ kia (VD: nhập SKILL-xxxx ở sảnh Thường hoặc POOL-xxxx ở sảnh Tuyệt Kỹ)
+            if (!inSkillLobby && code.StartsWith("SKILL-", StringComparison.OrdinalIgnoreCase))
+            {
+                if (connectionStatusText != null) connectionStatusText.gameObject.SetActive(false);
+                ShowRoomModeMismatchPopup(code, roomIsSkill: true);
+                return;
+            }
+            if (inSkillLobby && code.StartsWith("POOL-", StringComparison.OrdinalIgnoreCase))
+            {
+                if (connectionStatusText != null) connectionStatusText.gameObject.SetActive(false);
+                ShowRoomModeMismatchPopup(code, roomIsSkill: false);
+                return;
+            }
+
+            // 2. Nếu người chơi chỉ nhập 4 chữ số nhưng phòng mang 4 số đó đang mở ở chế độ đối diện -> Chặn ngay & hiện Popup!
+            if (allDigits && NetworkManager.Instance != null &&
+                NetworkManager.Instance.TryFindOppositeModeRoom(digits, inSkillLobby, out string oppRoomCode))
+            {
+                if (connectionStatusText != null) connectionStatusText.gameObject.SetActive(false);
+                ShowRoomModeMismatchPopup(oppRoomCode, roomIsSkill: !inSkillLobby);
                 return;
             }
 
@@ -436,6 +483,176 @@ namespace Game.Billiards.UI
                 connectionStatusText.text = LocalizationManager.Format("online_joining", code);
             }
             NetworkManager.Instance.JoinRoom(code);
+        }
+
+        // ---- Popup Thông Báo Nhập Nhầm Chế Độ Phòng (POOL- <-> SKILL-) ----
+
+        private GameObject mismatchPopupRoot;
+        private Text mismatchTitleText;
+        private Text mismatchBodyText;
+        private Text mismatchHintText;
+        private Button mismatchOkButton;
+        private string lastMismatchRoomCode = "";
+        private bool lastMismatchIsSkill;
+
+        public void ShowRoomModeMismatchPopup(string roomCode, bool roomIsSkill)
+        {
+            if (onlineRootPanel == null) return;
+            if (connectionStatusText != null) connectionStatusText.gameObject.SetActive(false);
+
+            lastMismatchRoomCode = string.IsNullOrEmpty(roomCode) ? "????" : roomCode.ToUpperInvariant();
+            lastMismatchIsSkill = roomIsSkill;
+
+            EnsureMismatchPopupBuilt();
+            RefreshMismatchPopupTexts();
+            mismatchPopupRoot.SetActive(true);
+            mismatchPopupRoot.transform.SetAsLastSibling();
+        }
+
+        public void CloseRoomModeMismatchPopup()
+        {
+            if (mismatchPopupRoot != null) mismatchPopupRoot.SetActive(false);
+        }
+
+        private void EnsureMismatchPopupBuilt()
+        {
+            if (mismatchPopupRoot != null || onlineRootPanel == null) return;
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            mismatchPopupRoot = new GameObject("RoomModeMismatchModal", typeof(RectTransform));
+            mismatchPopupRoot.layer = onlineRootPanel.layer;
+            mismatchPopupRoot.transform.SetParent(onlineRootPanel.transform, false);
+            RectTransform rootRt = mismatchPopupRoot.GetComponent<RectTransform>();
+            rootRt.anchorMin = rootRt.anchorMax = new Vector2(0.5f, 0.5f);
+            rootRt.pivot = new Vector2(0.5f, 0.5f);
+            rootRt.anchoredPosition = Vector2.zero;
+            rootRt.sizeDelta = new Vector2(660f, 340f);
+
+            // Lớp nền tối chặn click phía dưới
+            GameObject dim = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            dim.layer = onlineRootPanel.layer;
+            dim.transform.SetParent(mismatchPopupRoot.transform, false);
+            dim.GetComponent<RectTransform>().sizeDelta = new Vector2(6000f, 4000f);
+            dim.GetComponent<Image>().color = new Color(0.01f, 0.02f, 0.06f, 0.84f);
+            dim.GetComponent<Button>().transition = Selectable.Transition.None;
+            dim.GetComponent<Button>().onClick.AddListener(CloseRoomModeMismatchPopup);
+
+            // Thẻ Hình Bình Hành vát góc
+            GameObject card = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(SkewedPanelGraphic));
+            card.layer = onlineRootPanel.layer;
+            card.transform.SetParent(mismatchPopupRoot.transform, false);
+            RectTransform cr = card.GetComponent<RectTransform>();
+            cr.anchorMin = Vector2.zero; cr.anchorMax = Vector2.one; cr.offsetMin = Vector2.zero; cr.offsetMax = Vector2.zero;
+            SkewedPanelGraphic cardG = card.GetComponent<SkewedPanelGraphic>();
+            cardG.color = new Color(0.07f, 0.09f, 0.16f, 0.99f);
+            cardG.SetInsets(0f, 26f, 26f, 0f);
+            cardG.SetBottomDarken(0.45f);
+            cardG.raycastTarget = true;
+
+            GameObject frame = new GameObject("Frame", typeof(RectTransform), typeof(CanvasRenderer), typeof(BorderProgressGraphic));
+            frame.layer = onlineRootPanel.layer;
+            frame.transform.SetParent(mismatchPopupRoot.transform, false);
+            RectTransform fr = frame.GetComponent<RectTransform>();
+            fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one; fr.offsetMin = Vector2.zero; fr.offsetMax = Vector2.zero;
+            BorderProgressGraphic frameG = frame.GetComponent<BorderProgressGraphic>();
+            frameG.SetInsets(0f, 26f, 26f, 0f);
+            frameG.SetBaseColor(new Color(1f, 0.72f, 0.22f, 1f));
+            frameG.raycastTarget = false;
+
+            // Huy hiệu chấm than cảnh báo (!)
+            GameObject badge = new GameObject("WarnBadge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            badge.layer = onlineRootPanel.layer;
+            badge.transform.SetParent(mismatchPopupRoot.transform, false);
+            RectTransform brt = badge.GetComponent<RectTransform>();
+            brt.anchorMin = brt.anchorMax = new Vector2(0.5f, 1f);
+            brt.pivot = new Vector2(0.5f, 0.5f);
+            brt.anchoredPosition = new Vector2(0f, -54f);
+            brt.sizeDelta = new Vector2(58f, 58f);
+            Image bImg = badge.GetComponent<Image>();
+            bImg.sprite = AvatarLibrary.DotSprite;
+            bImg.color = new Color(0.96f, 0.65f, 0.12f, 1f);
+            bImg.raycastTarget = false;
+
+            GameObject bangGo = new GameObject("Bang", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            bangGo.layer = onlineRootPanel.layer;
+            bangGo.transform.SetParent(badge.transform, false);
+            RectTransform bangRt = bangGo.GetComponent<RectTransform>();
+            bangRt.anchorMin = Vector2.zero; bangRt.anchorMax = Vector2.one; bangRt.offsetMin = Vector2.zero; bangRt.offsetMax = Vector2.zero;
+            Text bangTxt = bangGo.GetComponent<Text>();
+            bangTxt.font = font; bangTxt.text = "!"; bangTxt.fontSize = 38; bangTxt.fontStyle = FontStyle.Bold;
+            bangTxt.alignment = TextAnchor.MiddleCenter; bangTxt.color = new Color(0.10f, 0.06f, 0.02f, 1f); bangTxt.raycastTarget = false;
+
+            // Tiêu đề
+            GameObject tGo = new GameObject("Title", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            tGo.layer = onlineRootPanel.layer;
+            tGo.transform.SetParent(mismatchPopupRoot.transform, false);
+            RectTransform trt = tGo.GetComponent<RectTransform>();
+            trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 1f);
+            trt.pivot = new Vector2(0.5f, 0.5f);
+            trt.anchoredPosition = new Vector2(0f, -108f);
+            trt.sizeDelta = new Vector2(590f, 36f);
+            mismatchTitleText = tGo.GetComponent<Text>();
+            mismatchTitleText.font = font; mismatchTitleText.fontSize = 23; mismatchTitleText.fontStyle = FontStyle.Bold;
+            mismatchTitleText.alignment = TextAnchor.MiddleCenter; mismatchTitleText.color = new Color(1f, 0.84f, 0.30f, 1f);
+            mismatchTitleText.raycastTarget = false;
+
+            // Nội dung giải thích
+            GameObject bGo = new GameObject("Body", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            bGo.layer = onlineRootPanel.layer;
+            bGo.transform.SetParent(mismatchPopupRoot.transform, false);
+            RectTransform bodyRt = bGo.GetComponent<RectTransform>();
+            bodyRt.anchorMin = bodyRt.anchorMax = new Vector2(0.5f, 0.5f);
+            bodyRt.pivot = new Vector2(0.5f, 0.5f);
+            bodyRt.anchoredPosition = new Vector2(0f, -6f);
+            bodyRt.sizeDelta = new Vector2(580f, 68f);
+            mismatchBodyText = bGo.GetComponent<Text>();
+            mismatchBodyText.font = font; mismatchBodyText.fontSize = 16; mismatchBodyText.fontStyle = FontStyle.Normal;
+            mismatchBodyText.alignment = TextAnchor.MiddleCenter; mismatchBodyText.color = new Color(0.92f, 0.96f, 1f, 1f);
+            mismatchBodyText.lineSpacing = 1.25f;
+            mismatchBodyText.raycastTarget = false;
+
+            // Dòng gợi ý hành động
+            GameObject hGo = new GameObject("Hint", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            hGo.layer = onlineRootPanel.layer;
+            hGo.transform.SetParent(mismatchPopupRoot.transform, false);
+            RectTransform hrt = hGo.GetComponent<RectTransform>();
+            hrt.anchorMin = hrt.anchorMax = new Vector2(0.5f, 0f);
+            hrt.pivot = new Vector2(0.5f, 0.5f);
+            hrt.anchoredPosition = new Vector2(0f, 96f);
+            hrt.sizeDelta = new Vector2(590f, 32f);
+            mismatchHintText = hGo.GetComponent<Text>();
+            mismatchHintText.font = font; mismatchHintText.fontSize = 15; mismatchHintText.fontStyle = FontStyle.Bold;
+            mismatchHintText.alignment = TextAnchor.MiddleCenter; mismatchHintText.color = new Color(0.35f, 0.88f, 1f, 1f);
+            mismatchHintText.raycastTarget = false;
+
+            // Nút ĐÃ HIỂU [ENTER / ESC]
+            mismatchOkButton = Skills.SkillUiKit.NewButton("BtnMismatchOk", mismatchPopupRoot.transform,
+                Skills.SkillLocalization.Get("mismatch_btn_ok"),
+                new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(260f, 44f),
+                new Color(0.84f, 0.52f, 0.08f, 1f), new Color(1f, 0.88f, 0.42f, 1f),
+                CloseRoomModeMismatchPopup, 15, new Color(0.10f, 0.05f, 0.01f, 1f));
+        }
+
+        private void RefreshMismatchPopupTexts()
+        {
+            if (mismatchPopupRoot == null) return;
+            if (mismatchTitleText != null) mismatchTitleText.text = Skills.SkillLocalization.Get("mismatch_title");
+            if (mismatchBodyText != null)
+            {
+                mismatchBodyText.text = lastMismatchIsSkill
+                    ? Skills.SkillLocalization.Format("mismatch_skill_in_normal", lastMismatchRoomCode)
+                    : Skills.SkillLocalization.Format("mismatch_normal_in_skill", lastMismatchRoomCode);
+            }
+            if (mismatchHintText != null)
+            {
+                mismatchHintText.text = lastMismatchIsSkill
+                    ? Skills.SkillLocalization.Get("mismatch_hint_go_skill")
+                    : Skills.SkillLocalization.Get("mismatch_hint_go_normal");
+            }
+            if (mismatchOkButton != null)
+            {
+                SetBtnText(mismatchOkButton, Skills.SkillLocalization.Get("mismatch_btn_ok"));
+            }
         }
 
         private void OnCopyRoomIdClicked()
@@ -635,9 +852,12 @@ namespace Game.Billiards.UI
                 Transform title = onlineRootPanel.transform.Find("Title");
                 if (title != null && title.GetComponent<Text>() != null)
                 {
-                    title.GetComponent<Text>().text = LocalizationManager.Get("online_panel_title");
+                    title.GetComponent<Text>().text = GameSession.LobbySkillModeSelected
+                        ? Skills.SkillLocalization.Get("skill_online_title")
+                        : LocalizationManager.Get("online_panel_title");
                 }
             }
+            RefreshMismatchPopupTexts();
             if (joinRoomCodeInput != null && joinRoomCodeInput.placeholder is Text joinPh)
             {
                 joinPh.text = LocalizationManager.Get("online_join_code_hint");
