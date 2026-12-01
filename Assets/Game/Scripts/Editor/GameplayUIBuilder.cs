@@ -675,7 +675,7 @@ namespace Game.Billiards.Editor
             rsmRt.sizeDelta = new Vector2(820f, 600f);
             RulesUI rulesUI = rulesModalGo.AddComponent<RulesUI>();
 
-            Text rulesTitle = UIBuilderUtilities.CreateText(rulesModalGo.transform, "Title", "LUẬT THI ĐẤU WPA 8-BALL", 24, UIBuilderUtilities.ColorAccentGold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text rulesTitle = UIBuilderUtilities.CreateText(rulesModalGo.transform, "Title", "LUẬT THI ĐẤU BIDA 8 BI QUỐC TẾ", 24, UIBuilderUtilities.ColorAccentGold, TextAnchor.MiddleCenter, FontStyle.Bold);
             rulesTitle.rectTransform.anchoredPosition = new Vector2(0f, 250f);
             rulesTitle.rectTransform.sizeDelta = new Vector2(760f, 40f);
 
@@ -769,7 +769,7 @@ namespace Game.Billiards.Editor
             vsStatus.rectTransform.sizeDelta = new Vector2(600f, 25f);
 
             // Details Text
-            Text simDetails = UIBuilderUtilities.CreateText(startIntroModalGo.transform, "DetailsText", "THỂ THỨC: RACE TO 5 (CHẠM 5) • LUẬT THI ĐẤU: WPA 8-BALL QUỐC TẾ\nQUYỀN KHAI CUỘC (BREAK SHOT): <b>BẠN</b>", 15, UIBuilderUtilities.ColorTextMuted, TextAnchor.MiddleCenter);
+            Text simDetails = UIBuilderUtilities.CreateText(startIntroModalGo.transform, "DetailsText", "THỂ THỨC: RACE TO 5 (CHẠM 5) • LUẬT THI ĐẤU: BIDA 8 BI CHUẨN QUỐC TẾ\nQUYỀN KHAI CUỘC (BREAK SHOT): <b>BẠN</b>", 15, UIBuilderUtilities.ColorTextMuted, TextAnchor.MiddleCenter);
             simDetails.rectTransform.anchoredPosition = new Vector2(0f, -30f);
             simDetails.rectTransform.sizeDelta = new Vector2(640f, 60f);
 

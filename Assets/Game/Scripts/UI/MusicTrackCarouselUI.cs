@@ -251,7 +251,7 @@ namespace Game.Billiards.UI
             }
         }
 
-        public void StepTrack(int direction)
+        public void StepTrack(int direction, bool playSound = false)
         {
             int dir = direction >= 0 ? +1 : -1;
             int nextIndex = (currentTrackIndex + dir + TrackCount) % TrackCount;
@@ -263,7 +263,10 @@ namespace Game.Billiards.UI
             if (audio != null)
             {
                 audio.SetMusicTrack(nextIndex);
-                audio.PlayButtonClick();
+                if (playSound)
+                {
+                    audio.PlayButtonClick();
+                }
             }
 
             StartSlideTo(nextIndex, dir);
@@ -372,7 +375,7 @@ namespace Game.Billiards.UI
             if (Mathf.Abs(deltaX) >= 14f)
             {
                 // Kéo sang trái (deltaX < 0) -> bài tiếp (+1), kéo sang phải (deltaX > 0) -> bài trước (-1)
-                StepTrack(deltaX < 0f ? +1 : -1);
+                StepTrack(deltaX < 0f ? +1 : -1, true);
             }
             else
             {

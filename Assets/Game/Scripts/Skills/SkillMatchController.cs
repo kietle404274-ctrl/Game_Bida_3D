@@ -116,6 +116,7 @@ namespace Game.Billiards.Skills
         private int swapFirstBall = -1;
         private GameObject swapFirstMarker;
         private LineRenderer swapTetherLine;
+        private SkillCyberMatrixConduit swapCyberConduit;
         private bool quantumSwapAnimating;
         private Coroutine quantumSwapRoutine;
         private Vector3 lastPlacementPoint;
@@ -236,6 +237,8 @@ namespace Game.Billiards.Skills
             TurnManager.ShotResultFilter = FilterShotResult;
             UI.AimGuide.IgnoreBallPredicate = ShouldCueIgnoreBall;
 
+            SkillFx.WarmupAllProceduralAssets();
+            SkillAudio.WarmupAllClips();
             SkillHudUI.Create(this);
             Debug.Log($"[Skills] Bắt đầu chế độ Đấu Tuyệt Kỹ. P0={players[0].Skill}, P1={players[1].Skill}, local={localIdx}");
         }
@@ -371,8 +374,12 @@ namespace Game.Billiards.Skills
 
             // 3. Pha bày bẫy cuối lượt cho người vừa hết lượt: kích hoạt NGAY LẬP TỨC (0 frame trễ)
             //    để người nhận lượt vẫn giữ chế độ người xem cho tới khi đối thủ đặt bẫy xong hoặc bỏ qua.
+            //    Không mở pha bày bẫy nếu người vừa hết lượt vừa phạm lỗi hết giờ đếm ngược (ShotClockExpired).
             int prevOwner = 1 - newIdx;
+            bool prevTimedOut = turnManager != null && turnManager.LastShotResult != null &&
+                turnManager.LastShotResult.foul == FoulType.ShotClockExpired;
             if (msm != null &&
+                !prevTimedOut &&
                 msm.CurrentPhase != MatchPhase.RackResult &&
                 msm.CurrentPhase != MatchPhase.MatchResult &&
                 CanUseEndOfTurn(prevOwner))
@@ -391,15 +398,17 @@ namespace Game.Billiards.Skills
 
             if (phase == MatchPhase.RackResult || phase == MatchPhase.MatchResult)
             {
+                CancelPlacement();
                 EndRemotePlacement(false);
                 EndTrapPhase(false);
+                ClearArmedBuff(false);
             }
-            else if ((phase == MatchPhase.Aiming || phase == MatchPhase.BallInHand) && (trapPhaseActive || remotePlacementActive))
+            else if (TurnManager.IsTimedTurnPhase(phase) && (trapPhaseActive || remotePlacementActive))
             {
                 // Đồng hồ lượt không chạy và người nhận lượt vẫn ở chế độ người xem khi đối thủ đang bày bẫy / đặt chiêu
                 EnforceSpectatorStateDuringSkillWait();
             }
-            else if (phase == MatchPhase.Aiming && pendingMirageTimerCut && !trapPhaseActive && !remotePlacementActive)
+            else if ((phase == MatchPhase.Aiming || phase == MatchPhase.BreakSetup) && pendingMirageTimerCut && !trapPhaseActive && !remotePlacementActive)
             {
                 ApplyMirageTimerCut();
             }
@@ -412,11 +421,11 @@ namespace Game.Billiards.Skills
             if (cameraDirector != null) cameraDirector.SwitchToOpponentCamera();
         }
 
-        private void RestoreActiveTurnAfterSkillWait()
+        private void RestoreActiveTurnAfterSkillWait(bool resetTimerToFull = false)
         {
             if (msm == null) return;
             var phase = msm.CurrentPhase;
-            if (phase != MatchPhase.Aiming && phase != MatchPhase.BallInHand) return;
+            if (!TurnManager.IsTimedTurnPhase(phase)) return;
 
             if (netMgr != null) netMgr.UpdateInputPermissions();
 
@@ -425,8 +434,18 @@ namespace Game.Billiards.Skills
             {
                 if (isMyTurn)
                 {
-                    if (phase == MatchPhase.BallInHand) cameraDirector.SwitchToTopDownCamera();
-                    else cameraDirector.SwitchToAimCamera();
+                    if (phase == MatchPhase.BallInHand)
+                    {
+                        if (ballManager != null && ballManager.CueBall != null)
+                        {
+                            cameraDirector.SetCueBallTarget(ballManager.CueBall.transform);
+                        }
+                        cameraDirector.SwitchToTopDownCamera();
+                    }
+                    else
+                    {
+                        cameraDirector.SwitchToAimCamera();
+                    }
                 }
                 else
                 {
@@ -436,9 +455,9 @@ namespace Game.Billiards.Skills
 
             UI.GameplayHUD.ShowCurrentTurnBannerStatic();
 
-            if (phase == MatchPhase.Aiming && turnManager != null)
+            if (turnManager != null)
             {
-                turnManager.StartShotTimer();
+                turnManager.ResumeOrStartShotTimer(resetTimerToFull);
                 if (pendingMirageTimerCut) ApplyMirageTimerCut();
             }
         }
@@ -463,6 +482,8 @@ namespace Game.Billiards.Skills
             }
             UI.AimGuide.OracleActive = false;
             UI.AimGuide.OverdriveActive = false;
+            UI.AimGuide.PhantomCueActive = false;
+            UI.AimGuide.ShockwaveNovaActive = false;
             UI.AimGuide.OracleOverheadActive = false;
             if (armedBuff == SkillId.OracleSight)
             {
@@ -632,13 +653,14 @@ namespace Game.Billiards.Skills
             EndRemotePlacement(false);
             if (restartTimer)
             {
-                RestoreActiveTurnAfterSkillWait();
+                RestoreActiveTurnAfterSkillWait(true);
             }
             OnStateChanged?.Invoke();
         }
 
         private void BeginRemotePlacement(int owner, SkillId skill, int mode)
         {
+            if (mode == 0 && turnManager != null) turnManager.NotifyPlayerInputActivity(owner);
             remotePlacementActive = true;
             remotePlacementOwner = owner;
             remotePlacementSkill = skill;
@@ -651,13 +673,14 @@ namespace Game.Billiards.Skills
         private void EndRemotePlacement(bool restoreTurn)
         {
             if (!remotePlacementActive) return;
+            int prevMode = remotePlacementMode;
             remotePlacementActive = false;
             remotePlacementOwner = -1;
             remotePlacementSkill = SkillId.None;
             remotePlacementTimer = 0f;
             if (restoreTurn && !trapPhaseActive)
             {
-                RestoreActiveTurnAfterSkillWait();
+                RestoreActiveTurnAfterSkillWait(prevMode == 1);
             }
             OnStateChanged?.Invoke();
         }
@@ -853,10 +876,10 @@ namespace Game.Billiards.Skills
             }
 
             int mode = endOfTurn ? 1 : 0;
+            if (mode == 0 && turnManager != null) turnManager.NotifyPlayerInputActivity(localIdx);
             if (def.NeedsPlacement)
             {
                 BeginPlacement(def.Id, mode);
-                if (Audio.AudioManager.Instance != null) Audio.AudioManager.Instance.PlayButtonClick();
             }
             else
             {
@@ -892,6 +915,7 @@ namespace Game.Billiards.Skills
         {
             var def = SkillDefinitions.Get(id);
             if (def == null) return;
+            if (mode == 0 && turnManager != null) turnManager.NotifyPlayerInputActivity(owner);
             var p = players[owner];
             p.Skill = id;
 
@@ -940,11 +964,11 @@ namespace Game.Billiards.Skills
             }
             else if (def.NeedsPlacement)
             {
-                RestoreActiveTurnAfterSkillWait();
+                RestoreActiveTurnAfterSkillWait(false);
             }
-            else if (msm != null && turnManager != null && msm.CurrentPhase == MatchPhase.Aiming)
+            else if (msm != null && turnManager != null && TurnManager.IsTimedTurnPhase(msm.CurrentPhase))
             {
-                turnManager.StartShotTimer();
+                turnManager.ResumeOrStartShotTimer(false);
             }
             OnStateChanged?.Invoke();
         }
@@ -1007,6 +1031,7 @@ namespace Game.Billiards.Skills
             var mf = visual.AddComponent<MeshFilter>();
             int seed = Mathf.RoundToInt(centerXZ.x * 1000f) * 31 + Mathf.RoundToInt(centerXZ.z * 1000f) + 137;
             mf.sharedMesh = SkillFx.BuildJaggedIceMesh(WallLength, WallThickness, WallHeight * 1.18f, seed, ridgeEdges);
+            SkillFx.AttachOwnedMesh(visual, mf.sharedMesh);
             var rend = visual.AddComponent<MeshRenderer>();
             rend.sharedMaterial = iceMat;
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -1411,35 +1436,80 @@ namespace Game.Billiards.Skills
             OnStateChanged?.Invoke();
         }
 
-        // ---------------- Hoán Vị Lượng Tử 3 Giai Đoạn ----------------
+        // ---------------- Hoán Vị Không Gian — Phương Án 3: Ma Trận Số Hóa Voxel (Cyber-Matrix Voxel Teleport) ----------------
 
         private GameObject BuildQuantumTargetMarker(string name, Color primaryColor, Color accentColor)
         {
             var root = new GameObject(name);
 
-            // Vòng tâm ngắm lục giác xoay quanh chân bi
-            var wheel = new GameObject("QuantumWheel");
-            wheel.transform.SetParent(root.transform, false);
-            SkillFx.NewCircle("OuterCircle", wheel.transform, primaryColor, 0.046f, 0.0045f, 36);
-            SkillFx.NewPolygon("HexReticle", wheel.transform, accentColor, 0.042f, 0.0038f, 6, 30f);
-            SkillFx.NewCircle("InnerRing", wheel.transform, primaryColor, 0.031f, 0.0032f, 32);
-            wheel.AddComponent<SkillSpin>().degreesPerSecond = 115f;
+            // 1. Đĩa Ma Trận Lục Giác Số Hóa Kép & Lưới Tổ Ong (qs_cyber_hex_matrix.png - 1024x1024) sát mặt nỉ
+            var hexBaseHolder = new GameObject("CyberHexMatrixBase");
+            hexBaseHolder.transform.SetParent(root.transform, false);
+            hexBaseHolder.transform.localPosition = new Vector3(0f, 0.0012f, 0f);
 
-            // Cột sáng Lượng Tử dựng đứng trên đầu viên bi (giúp nhìn cực rõ từ góc cam toàn bàn OpponentCamera)
-            var pillar = SkillFx.NewLine("QuantumBeaconPillar", root.transform, accentColor, 0.0055f, false, 2);
-            pillar.alignment = LineAlignment.View;
-            pillar.startWidth = 0.007f;
-            pillar.endWidth = 0.002f;
-            pillar.SetPosition(0, new Vector3(0f, 0.015f, 0f));
-            pillar.SetPosition(1, new Vector3(0f, 0.125f, 0f));
+            var hexQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            hexQuad.name = "CyberHexMatrixQuad";
+            var qCol = hexQuad.GetComponent<Collider>();
+            if (qCol != null) Destroy(qCol);
+            hexQuad.transform.SetParent(hexBaseHolder.transform, false);
+            hexQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            hexQuad.transform.localScale = new Vector3(0.196f, 0.196f, 1f);
+            var qMr = hexQuad.GetComponent<MeshRenderer>();
+            if (qMr != null)
+            {
+                qMr.sharedMaterial = SkillFx.GetQuantumCyberHexMatrixMaterial();
+                qMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                qMr.receiveShadows = false;
+                qMr.sortingOrder = 3;
+                var mpb = new MaterialPropertyBlock();
+                Color tint = Color.Lerp(Color.white, primaryColor, 0.25f);
+                mpb.SetColor("_Color", tint);
+                qMr.SetPropertyBlock(mpb);
+            }
 
-            // Ấn kim cương xoay trên đỉnh cột sáng
-            var topDiamond = new GameObject("TopBeaconDiamond");
-            topDiamond.transform.SetParent(root.transform, false);
-            topDiamond.transform.localPosition = new Vector3(0f, 0.132f, 0f);
-            SkillFx.NewPolygon("Diamond", topDiamond.transform, primaryColor, 0.018f, 0.0038f, 4, 45f);
-            topDiamond.AddComponent<SkillSpin>().degreesPerSecond = -140f;
-            topDiamond.AddComponent<SkillPulse>();
+            // Khung Lục Giác Kép phát sáng sắc nét trên mặt nỉ (khớp 100% Panel 3)
+            Color whiteHot = new Color(0.94f, 1.0f, 1.0f, 1f);
+            SkillFx.NewPolygon("OuterCyberHexGlow", hexBaseHolder.transform, primaryColor, 0.076f, 0.0062f, 6, 0f);
+            SkillFx.NewPolygon("OuterCyberHexCore", hexBaseHolder.transform, whiteHot, 0.076f, 0.0024f, 6, 0f);
+            SkillFx.NewPolygon("MidCyberHex", hexBaseHolder.transform, accentColor, 0.062f, 0.0040f, 6, 0f);
+            SkillFx.NewPolygon("InnerCyberHex", hexBaseHolder.transform, primaryColor, 0.044f, 0.0032f, 6, 0f);
+
+            // 6 Vạch khóa góc trên 6 đỉnh lục giác ngoài
+            for (int v = 0; v < 6; v++)
+            {
+                float a = v * 60f * Mathf.Deg2Rad;
+                var tick = SkillFx.NewLine("HexVertexTick_" + v, hexBaseHolder.transform, whiteHot, 0.0026f, false, 2, true);
+                tick.SetPosition(0, new Vector3(Mathf.Cos(a) * 0.060f, 0.001f, Mathf.Sin(a) * 0.060f));
+                tick.SetPosition(1, new Vector3(Mathf.Cos(a) * 0.082f, 0.001f, Mathf.Sin(a) * 0.082f));
+            }
+
+            // 6 Ô Lục Giác Vệ Tinh Nhỏ (Satellite Mini Hex Tiles) tách rời quanh các góc lục giác lớn (khớp 100% Panel 3)
+            float[] satAngles = { 24f, -20f, 145f, 200f, 262f, 320f };
+            float[] satRadii = { 0.092f, 0.096f, 0.088f, 0.095f, 0.086f, 0.094f };
+            for (int i = 0; i < satAngles.Length; i++)
+            {
+                float rad = satAngles[i] * Mathf.Deg2Rad;
+                var miniHex = new GameObject("SatelliteMiniHex_" + i);
+                miniHex.transform.SetParent(hexBaseHolder.transform, false);
+                miniHex.transform.localPosition = new Vector3(Mathf.Cos(rad) * satRadii[i], 0.0008f, Mathf.Sin(rad) * satRadii[i]);
+                Color sCol = (i % 2 == 0) ? primaryColor : accentColor;
+                SkillFx.NewPolygon("MiniHexRim", miniHex.transform, sCol, 0.0102f, 0.0028f, 6, 0f);
+                SkillFx.NewPolygon("MiniHexFill", miniHex.transform, Color.Lerp(sCol, whiteHot, 0.48f), 0.0055f, 0.0042f, 6, 0f);
+            }
+
+            // 2. ỐNG CÔNG NGHỆ TRONG SUỐT 3D KÉP (Main Translucent Tech Tube + Side Secondary Tech Tube — chuẩn 100% Panel 3!)
+            var mainCyl = SkillFx.BuildCyberDataCylinderMesh("MainHologramDataCylinder", root.transform, 0.052f, 0.225f, primaryColor, accentColor, 40, 14);
+            mainCyl.transform.localPosition = new Vector3(0f, 0.002f, 0f);
+
+            // Ống công nghệ phụ nhỏ đứng sát bên cạnh lục giác (như trong Panel 3)
+            var sideCyl = SkillFx.BuildCyberDataCylinderMesh("SideHologramDataCylinder", root.transform, 0.0185f, 0.156f, accentColor, primaryColor, 24, 10);
+            sideCyl.transform.localPosition = new Vector3(-0.062f, 0.002f, 0.022f);
+
+            // 3. Cụm 14 Hạt Khối Vuông Voxel 3D (Floating 3D Voxel Cubes) trồi lên quanh viên bi trong lòng Ống Công Nghệ Trong Suốt
+            var voxelCluster = new GameObject("CyberVoxelCluster");
+            voxelCluster.transform.SetParent(root.transform, false);
+            var vAnim = voxelCluster.AddComponent<SkillCyberVoxelClusterAnim>();
+            vAnim.Init(primaryColor, accentColor);
 
             return root;
         }
@@ -1468,131 +1538,142 @@ namespace Game.Billiards.Skills
             Vector3 pb = b.transform.position;
             Quaternion ra = a.transform.rotation;
             Quaternion rb = b.transform.rotation;
+            Vector3 origScaleA = a.transform.localScale;
+            Vector3 origScaleB = b.transform.localScale;
             float clothY = table != null ? table.ClothSurfaceY : ballY - 0.0286f;
 
-            Color cyanBright = new Color(0.20f, 0.96f, 1f, 1f);
-            Color magentaNeon = new Color(1f, 0.28f, 0.86f, 1f);
-            Color goldAccent = new Color(1f, 0.88f, 0.35f, 1f);
+            // Bảng màu Ma Trận Số Hóa Voxel (Panel 3: Cyber Emerald-Cyan #00FFCC & Neon Violet #C44DFF)
+            Color cyberCyan = new Color(0.00f, 1.00f, 0.82f, 1f);
+            Color cyberViolet = new Color(0.76f, 0.30f, 1.00f, 1f);
+            Color whiteVoxel = new Color(0.94f, 1.00f, 1.00f, 1f);
 
-            // Tạm khóa vật lý và tắt collider của 2 bi trong 0.55s bay hoán vị trên không
             if (a.SphereCollider != null) a.SphereCollider.enabled = false;
             if (b.SphereCollider != null) b.SphereCollider.enabled = false;
             a.SetKinematic(true);
             b.SetKinematic(true);
 
-            // Mở 2 Cổng Xoáy Lượng Tử tại vị trí xuất phát pa và pb + Cầu Sét Lượng Tử nối liền 2 cổng
-            var fxRoot = new GameObject("QuantumSwapCinematicFx");
-            var portalA = BuildQuantumTargetMarker("PortalA", cyanBright, goldAccent);
+            // 1. Mở 2 Ma Trận Lục Giác Số Hóa + 2 Ống Công Nghệ Trong Suốt 3D tại pa và pb
+            var fxRoot = new GameObject("QuantumSwapCyberMatrixFx");
+            var portalA = BuildQuantumTargetMarker("CyberMatrixPortalA", cyberCyan, cyberViolet);
             portalA.transform.SetParent(fxRoot.transform, false);
-            portalA.transform.position = new Vector3(pa.x, clothY + 0.005f, pa.z);
+            portalA.transform.position = new Vector3(pa.x, clothY + 0.003f, pa.z);
 
-            var portalB = BuildQuantumTargetMarker("PortalB", magentaNeon, cyanBright);
+            var portalB = BuildQuantumTargetMarker("CyberMatrixPortalB", cyberViolet, cyberCyan);
             portalB.transform.SetParent(fxRoot.transform, false);
-            portalB.transform.position = new Vector3(pb.x, clothY + 0.005f, pb.z);
+            portalB.transform.position = new Vector3(pb.x, clothY + 0.003f, pb.z);
 
-            // Tia sét lượng tử zíc-zắc phóng qua lại giữa 2 cổng
-            const int lightningPts = 18;
-            var lightningLine = SkillFx.NewLine("QuantumLightningBridge", fxRoot.transform, cyanBright, 0.006f, false, lightningPts, true);
-            lightningLine.alignment = LineAlignment.View;
-            lightningLine.startColor = cyanBright;
-            lightningLine.endColor = magentaNeon;
+            // 2. Hành Lang Bản Mạch Điện Tử PCB (Flat PCB Circuit Conduit) nối thẳng giữa Ma Trận A và Ma Trận B
+            var conduitGo = new GameObject("CyberSwapCircuitConduit");
+            conduitGo.transform.SetParent(fxRoot.transform, false);
+            var conduitComp = conduitGo.AddComponent<SkillCyberMatrixConduit>();
+            conduitComp.Init(cyberCyan, cyberViolet);
+            conduitComp.UpdateEndpoints(pa, pb, clothY);
 
-            // Vệt đuôi sao chổi bám theo 2 quả bi khi bay trên không
-            var trailGoA = new GameObject("CometTrailA");
-            trailGoA.transform.SetParent(fxRoot.transform, false);
-            var trailA = trailGoA.AddComponent<TrailRenderer>();
-            trailA.sharedMaterial = SkillFx.UnlitMaterial(cyanBright, 2.2f);
-            trailA.time = 0.38f;
-            trailA.startWidth = 0.036f;
-            trailA.endWidth = 0f;
-            trailA.startColor = cyanBright;
-            trailA.endColor = new Color(cyanBright.r, cyanBright.g, cyanBright.b, 0f);
-            trailA.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            // 3. Khởi tạo 28 Khối Vuông Voxel 3D (14 khối Cyan từ Bi A sang B + 14 khối Violet từ Bi B sang A)
+            const int voxelCountPerSide = 14;
+            Transform[] voxelsAtoB = new Transform[voxelCountPerSide];
+            Transform[] voxelsBtoA = new Transform[voxelCountPerSide];
+            Vector3[] voxelOffsetsA = new Vector3[voxelCountPerSide];
+            Vector3[] voxelOffsetsB = new Vector3[voxelCountPerSide];
 
-            var trailGoB = new GameObject("CometTrailB");
-            trailGoB.transform.SetParent(fxRoot.transform, false);
-            var trailB = trailGoB.AddComponent<TrailRenderer>();
-            trailB.sharedMaterial = SkillFx.UnlitMaterial(magentaNeon, 2.2f);
-            trailB.time = 0.38f;
-            trailB.startWidth = 0.036f;
-            trailB.endWidth = 0f;
-            trailB.startColor = magentaNeon;
-            trailB.endColor = new Color(magentaNeon.r, magentaNeon.g, magentaNeon.b, 0f);
-            trailB.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            for (int i = 0; i < voxelCountPerSide; i++)
+            {
+                float sz = Mathf.Lerp(0.0080f, 0.0155f, ((i * 5) % 9) / 8f);
+                var vA = SkillFx.CreateCyberVoxelCube("StreamVoxelA_" + i, fxRoot.transform, sz, cyberCyan, whiteVoxel);
+                var vB = SkillFx.CreateCyberVoxelCube("StreamVoxelB_" + i, fxRoot.transform, sz, cyberViolet, whiteVoxel);
+                voxelsAtoB[i] = vA.transform;
+                voxelsBtoA[i] = vB.transform;
 
-            SpawnFlash(pa, cyanBright);
-            SpawnFlash(pb, magentaNeon);
+                float ang = i * (Mathf.PI * 2f / voxelCountPerSide);
+                float rOff = 0.014f + (i % 3) * 0.012f;
+                float yOff = 0.014f + (i % 4) * 0.018f;
+                voxelOffsetsA[i] = new Vector3(Mathf.Cos(ang) * rOff, yOff, Mathf.Sin(ang) * rOff);
+                voxelOffsetsB[i] = new Vector3(Mathf.Sin(ang) * rOff, yOff, Mathf.Cos(ang) * rOff);
+            }
+
+            SpawnFlash(pa, cyberCyan);
+            SpawnFlash(pb, cyberViolet);
 
             Vector3 chord = pb - pa;
             chord.y = 0f;
             Vector3 dir = chord.sqrMagnitude > 0.0001f ? chord.normalized : Vector3.right;
             Vector3 perp = Vector3.Cross(Vector3.up, dir);
 
-            const float duration = 0.56f;
+            // Diễn hoạt 3 Pha (1.02s): Phân rã Voxel trong Ống Công Nghệ -> Truyền dẫn qua Mạch PCB -> Tái cấu trúc
+            const float duration = 1.02f;
             float elapsed = 0f;
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
-                float u = t * t * (3f - 2f * t); // SmoothStep
-                float arcSin = Mathf.Sin(u * Mathf.PI);
+                float u = t * t * (3f - 2f * t);
+                float midPhase = Mathf.Sin(u * Mathf.PI);
 
-                // Quỹ đạo cung Parabol 3D đối xứng: 2 bi nâng cao 9.5cm và lượn vòng qua nhau 2 bên (+/- 5.5cm)
-                float liftY = arcSin * 0.095f;
-                float sideCurve = arcSin * 0.055f;
+                float sideOffset = midPhase * 0.026f;
+                float liftY = midPhase * 0.022f;
+                Vector3 posA = Vector3.Lerp(pa, pb, u) + Vector3.up * liftY + perp * sideOffset;
+                Vector3 posB = Vector3.Lerp(pb, pa, u) + Vector3.up * liftY - perp * sideOffset;
 
-                Vector3 posA = Vector3.Lerp(pa, pb, u) + Vector3.up * liftY + perp * sideCurve;
-                Vector3 posB = Vector3.Lerp(pb, pa, u) + Vector3.up * liftY - perp * sideCurve;
-
+                // Thu nhỏ nhẹ thân bi ở giữa hành trình khi đang phân rã thành luồng hạt Voxel, rồi tái cấu trúc về 100%
+                float scaleFactor = Mathf.Lerp(1.0f, 0.38f, Mathf.Pow(midPhase, 0.85f));
                 if (a != null)
                 {
                     a.transform.position = posA;
+                    a.transform.localScale = origScaleA * scaleFactor;
                     a.transform.Rotate(Vector3.up, 540f * Time.deltaTime, Space.World);
-                    trailGoA.transform.position = posA;
                 }
                 if (b != null)
                 {
                     b.transform.position = posB;
+                    b.transform.localScale = origScaleB * scaleFactor;
                     b.transform.Rotate(Vector3.up, -540f * Time.deltaTime, Space.World);
-                    trailGoB.transform.position = posB;
                 }
 
-                // Cập nhật tia sét lượng tử giữa 2 cổng
-                for (int i = 0; i < lightningPts; i++)
+                // Cập nhật dòng chảy 28 Khối Vuông Voxel 3D bay dọc mạch dẫn giữa 2 Ống Công Nghệ
+                for (int i = 0; i < voxelCountPerSide; i++)
                 {
-                    float s = i / (float)(lightningPts - 1);
-                    Vector3 basePt = Vector3.Lerp(pa, pb, s);
-                    basePt.y = clothY + 0.025f + Mathf.Sin(s * Mathf.PI) * 0.045f;
-                    if (i > 0 && i < lightningPts - 1)
+                    float lag = (i / (float)voxelCountPerSide) * 0.38f;
+                    float uVoxel = Mathf.Clamp01((t * 1.38f) - lag);
+                    float scatter = Mathf.Sin(uVoxel * Mathf.PI);
+
+                    if (voxelsAtoB[i] != null)
                     {
-                        float jitter = Mathf.Sin(Time.time * 48f + i * 2.3f) * 0.018f * arcSin;
-                        basePt += perp * jitter;
+                        Vector3 baseA = Vector3.Lerp(pa, pb, uVoxel);
+                        baseA.y = clothY + 0.014f;
+                        voxelsAtoB[i].position = baseA + voxelOffsetsA[i] * (0.50f + 1.25f * scatter) + perp * (0.018f * scatter);
+                        voxelsAtoB[i].Rotate(new Vector3(190f, 310f, 150f) * Time.deltaTime, Space.Self);
                     }
-                    lightningLine.SetPosition(i, basePt);
+                    if (voxelsBtoA[i] != null)
+                    {
+                        Vector3 baseB = Vector3.Lerp(pb, pa, uVoxel);
+                        baseB.y = clothY + 0.014f;
+                        voxelsBtoA[i].position = baseB + voxelOffsetsB[i] * (0.50f + 1.25f * scatter) - perp * (0.018f * scatter);
+                        voxelsBtoA[i].Rotate(new Vector3(-220f, 260f, -170f) * Time.deltaTime, Space.Self);
+                    }
                 }
 
+                conduitComp.UpdateEndpoints(pa, pb, clothY);
                 yield return null;
             }
 
             if (fxRoot != null) Destroy(fxRoot);
 
-            // Chốt vị trí vật lý chính xác sau khi đáp xuống
             if (a != null && b != null)
             {
+                a.transform.localScale = origScaleA;
+                b.transform.localScale = origScaleB;
                 a.ResetTo(pb, ra);
                 b.ResetTo(pa, rb);
                 UnityEngine.Physics.SyncTransforms();
                 a.StopAndRest();
                 b.StopAndRest();
 
-                // Sóng xung kích khi 2 bi đáp xuống vị trí mới
-                SpawnFlash(pb, cyanBright);
-                SpawnFlash(pa, magentaNeon);
+                SpawnFlash(pb, cyberCyan);
+                SpawnFlash(pa, cyberViolet);
 
-                // Giai đoạn 3: Hào quang đánh dấu sau hoán đổi kéo dài 2.8s dưới chân 2 quả bi
-                // để khi camera quay về góc ngắm cơ (AimCamera), người chơi nhìn phát biết ngay 2 bi nào vừa đổi chỗ!
-                SkillQuantumAfterglow.Attach(a.transform, clothY, cyanBright, goldAccent, 2.8f);
-                SkillQuantumAfterglow.Attach(b.transform, clothY, magentaNeon, cyanBright, 2.8f);
+                // Hào quang Ma Trận Lục Giác đánh dấu sau hoán đổi kéo dài 2.8s dưới chân 2 quả bi
+                SkillQuantumAfterglow.Attach(a.transform, clothY, cyberCyan, cyberViolet, 2.8f);
+                SkillQuantumAfterglow.Attach(b.transform, clothY, cyberViolet, cyberCyan, 2.8f);
             }
 
             quantumSwapAnimating = false;
@@ -1625,7 +1706,7 @@ namespace Game.Billiards.Skills
                         BuildAegisShieldBuffFx(buffFxRoot.transform);
                         break;
                     case SkillId.Overdrive:
-                        BuildOverdriveBuffFx(buffFxRoot.transform, cue);
+                        BuildOverdriveBuffFx(buffFxRoot.transform, cue, owner == localIdx);
                         break;
                     case SkillId.ShockwaveNova:
                         BuildShockwaveBuffFx(buffFxRoot.transform, cue);
@@ -1639,6 +1720,9 @@ namespace Game.Billiards.Skills
                     case SkillId.MagneticPocket:
                         BuildMagneticPocketCueHalo(buffFxRoot.transform);
                         break;
+                    case SkillId.PhantomCue:
+                        BuildPhantomCueBuffFx(buffFxRoot.transform, cue);
+                        break;
                     default:
                     {
                         var auraWheel = new GameObject("BuffAuraWheel");
@@ -1651,23 +1735,32 @@ namespace Game.Billiards.Skills
                     }
                 }
 
-                if (id == SkillId.Overdrive || id == SkillId.PhantomCue || id == SkillId.ShockwaveNova)
+                if (id == SkillId.Overdrive || id == SkillId.ShockwaveNova)
                 {
                     var trail = cue.gameObject.GetComponent<TrailRenderer>();
                     if (trail == null) trail = cue.gameObject.AddComponent<TrailRenderer>();
-                    Color trailCol = id == SkillId.Overdrive ? new Color(1f, 0.16f, 0.34f, 1f)
-                                   : id == SkillId.ShockwaveNova ? new Color(1f, 0.76f, 0.18f, 1f) : c;
-                    Color trailEnd = id == SkillId.Overdrive ? new Color(1f, 0.85f, 0.28f, 0f)
+                    Color trailCol = id == SkillId.Overdrive ? new Color(1.0f, 0.56f, 0.08f, 1f)
+                                   : new Color(1f, 0.76f, 0.18f, 1f);
+                    Color trailEnd = id == SkillId.Overdrive ? new Color(1.0f, 0.28f, 0.02f, 0f)
                                    : new Color(trailCol.r, trailCol.g, trailCol.b, 0f);
-                    trail.sharedMaterial = SkillFx.UnlitMaterial(trailCol, 2.4f);
-                    trail.time = id == SkillId.Overdrive ? 0.45f : 0.35f;
-                    trail.startWidth = id == SkillId.Overdrive ? 0.052f : 0.044f;
+                    trail.sharedMaterial = SkillFx.UnlitMaterial(trailCol, 2.2f);
+                    trail.time = id == SkillId.Overdrive ? 0.48f : 0.35f;
+                    trail.startWidth = id == SkillId.Overdrive ? 0.056f : 0.044f;
                     trail.endWidth = 0f;
                     trail.startColor = trailCol;
                     trail.endColor = trailEnd;
                     trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     trail.Clear();
                     trail.emitting = true;
+                }
+                else
+                {
+                    var trail = cue.gameObject.GetComponent<TrailRenderer>();
+                    if (trail != null)
+                    {
+                        trail.emitting = false;
+                        trail.Clear();
+                    }
                 }
             }
 
@@ -1681,9 +1774,13 @@ namespace Game.Billiards.Skills
                     break;
                 case SkillId.PhantomCue:
                     ApplyPhantomIgnores(owner);
+                    UI.AimGuide.PhantomCueActive = owner == localIdx;
                     break;
                 case SkillId.MagneticAnchor:
                     UI.AimGuide.MagneticAnchorActive = owner == localIdx;
+                    break;
+                case SkillId.ShockwaveNova:
+                    UI.AimGuide.ShockwaveNovaActive = owner == localIdx;
                     break;
                 case SkillId.OracleSight:
                     UI.AimGuide.OracleActive = owner == localIdx;
@@ -1737,140 +1834,417 @@ namespace Game.Billiards.Skills
             haloWheel.AddComponent<SkillSpin>().degreesPerSecond = 155f;
         }
 
+        /// <summary>
+        /// Hiệu ứng Bi Cái Bóng Ma (Skill #05 — Phương Án 1: U MINH LINH HỒN / SPECTRAL WRAITH):
+        /// - Tầng Đáy: Pháp trận cổ ngữ U Minh kép (pc_wraith_runic_seal.png - 1024x1024) màu Xanh Ngọc Linh Hồn (#40FFD0)
+        ///   kèm ngôi sao 6 cánh lồng nhau &amp; vòng ấn chú xoay dưới chân bi cái.
+        /// - Tầng Khói Trắng Sương Mù Linh Hồn 3D (SkillPhantomWraithCueShroud): Quả bi cái giữ nguyên màu Trắng Sứ trong trẻo,
+        ///   được bao bọc bởi 12 lọn Khói Trắng Sương Mù (Pure Ethereal White Smoke) uốn lượn bốc lên từ vòng pháp trận giống hệt 100% Panel 1.
+        /// - Trình theo dõi xuyên thấu (Pass-Through Tracker): Mỗi khi bi cái lăn xuyên qua lòng một viên bi đối thủ,
+        ///   bùng nổ vòng khói linh hồn và phát âm thanh gió linh thể Doppler (PlayPhantomPassThrough).
+        /// </summary>
+        private void BuildPhantomCueBuffFx(Transform root, BallController cue)
+        {
+            Color ectoMint = new Color(0.32f, 1.00f, 0.86f, 1f);      // Xanh Ngọc Pháp Trận Đáy
+            Color ghostIce = new Color(0.76f, 0.98f, 0.96f, 1f);      // Trắng Ngọc Pháp Trận Trong
+            Color whiteSmokeCore = Color.white;                       // Khói Trắng Tinh Khiết
+            Color whiteSmokeSoft = new Color(0.95f, 0.99f, 1.00f, 1f);// Khói Trắng Bồng Bềnh
+            Color whiteSmokeRim = new Color(0.90f, 0.96f, 0.98f, 1f); // Sương Trắng Mềm Mại
+
+            // 1. Pháp trận cổ ngữ U Minh (pc_wraith_runic_seal.png) dưới chân bi cái
+            var sealOuterRoot = new GameObject("WraithRunicSealOuter");
+            sealOuterRoot.transform.SetParent(root, false);
+            sealOuterRoot.transform.localPosition = new Vector3(0f, -0.0246f, 0f);
+
+            var sealQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            sealQuad.name = "WraithRunicSealQuad";
+            var sqCol = sealQuad.GetComponent<Collider>();
+            if (sqCol != null) Destroy(sqCol);
+            sealQuad.transform.SetParent(sealOuterRoot.transform, false);
+            sealQuad.transform.localPosition = Vector3.zero;
+            sealQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            sealQuad.transform.localScale = new Vector3(0.152f, 0.152f, 1f);
+            var sqMr = sealQuad.GetComponent<MeshRenderer>();
+            if (sqMr != null)
+            {
+                sqMr.sharedMaterial = SkillFx.GetPhantomWraithRunicSealMaterial();
+                sqMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                sqMr.receiveShadows = false;
+                sqMr.sortingOrder = 2;
+            }
+            SkillFx.NewCircle("OuterMintSealRing", sealOuterRoot.transform, ectoMint, 0.066f, 0.0028f, 48);
+            SkillFx.NewCircle("InnerIceSealRing", sealOuterRoot.transform, ghostIce, 0.052f, 0.0022f, 44);
+            sealOuterRoot.AddComponent<SkillSpin>().degreesPerSecond = 32f;
+
+            // Vòng ngôi sao 6 cánh cổ ngữ xoay ngược chiều bên trong pháp trận
+            var sealInnerRoot = new GameObject("WraithRunicSealInner");
+            sealInnerRoot.transform.SetParent(root, false);
+            sealInnerRoot.transform.localPosition = new Vector3(0f, -0.0242f, 0f);
+            SkillFx.NewPolygon("HexagramA", sealInnerRoot.transform, ectoMint, 0.050f, 0.0022f, 3, 0f);
+            SkillFx.NewPolygon("HexagramB", sealInnerRoot.transform, ghostIce, 0.050f, 0.0022f, 3, 60f);
+            sealInnerRoot.AddComponent<SkillSpin>().degreesPerSecond = -45f;
+
+            // 2. Hệ thống Khói Trắng Sương Mù 3D mềm mại chân thật (ParticleSystem + 8 dải sương pc_ectoplasm_smoke_wisp.png không có vỏ cầu cứng)
+            var smokeGo = new GameObject("WraithVolumetricSmokeShroud");
+            smokeGo.transform.SetParent(root, false);
+            smokeGo.transform.localPosition = Vector3.zero;
+            var smokeComp = smokeGo.AddComponent<SkillPhantomWraithCueShroud>();
+            smokeComp.Init(this, cue, whiteSmokeCore, whiteSmokeSoft, whiteSmokeRim);
+        }
+
+        /// <summary>
+        /// Hiệu ứng Khiên Chắn Phạt (Skill #12 — Phương Án 1: VÒM THÁNH KHIÊN LỤC GIÁC 3D / SACRED AEGIS DOME):
+        /// - Tầng Đáy: Pháp trận cổ ngữ Vàng Hoàng Gia 8 cánh (ag_sacred_runic_circle.png - 1024x1024) xoay uy nghiêm dưới mặt nỉ.
+        /// - Vòm Khiên Lục Giác Tổ Ong 3D (BuildSacredAegisHoneycombDomeMesh): Bán cầu năng lượng phủ lưới tổ ong bán trong suốt
+        ///   chuyển sắc từ Vàng Kim ở chân vòm sang Xanh Thánh Quang (#30F2FF) trên đỉnh vòm, nhìn rõ viên bi cái bên trong.
+        /// - 3 Tấm Khiên Hiệp Sĩ Vàng Kim 3D (ag_knight_shield_crest.png - 512x512) kèm dải lụa ánh sáng vàng bay tuần tra quanh xích đạo vòm.
+        /// </summary>
         private void BuildAegisShieldBuffFx(Transform root)
         {
-            Color cyanTech = new Color(0.22f, 0.96f, 1.0f, 1f);
-            Color whiteTech = new Color(0.92f, 0.99f, 1.0f, 1f);
-            Color goldHoly = new Color(1.0f, 0.86f, 0.32f, 1f);
+            Color royalGold = new Color(1.00f, 0.84f, 0.24f, 1f);
+            Color warmGold = new Color(1.00f, 0.92f, 0.52f, 1f);
+            Color celestialCyan = new Color(0.20f, 0.94f, 1.00f, 1f);
+            Color whitePure = new Color(1.00f, 0.99f, 0.92f, 1f);
 
-            // 1. Pháp trận cổ ngữ kép + Ngôi sao 8 cánh xoay dưới chân bi cái
-            var sacredBase = new GameObject("AegisSacredBase");
-            sacredBase.transform.SetParent(root, false);
-            sacredBase.transform.localPosition = new Vector3(0f, -0.024f, 0f);
-            SkillFx.NewCircle("OuterRuneCircle", sacredBase.transform, goldHoly, 0.052f, 0.0045f, 48);
-            SkillFx.NewCircle("InnerRuneCircle", sacredBase.transform, cyanTech, 0.044f, 0.0032f, 40);
-            SkillFx.NewStarBurst("OctagramStar", sacredBase.transform, goldHoly, 0.048f, 0.024f, 8, 0.0028f);
-            sacredBase.AddComponent<SkillSpin>().degreesPerSecond = -55f;
+            // 1. Pháp trận cổ ngữ Vàng Hoàng Gia 8 cánh (ag_sacred_runic_circle.png) nằm phẳng trên mặt nỉ dưới chân bi cái
+            var sacredBaseOuter = new GameObject("AegisSacredRunicBaseOuter");
+            sacredBaseOuter.transform.SetParent(root, false);
+            sacredBaseOuter.transform.localPosition = new Vector3(0f, -0.0246f, 0f);
 
-            // 2. Vòm Khiên Lục Giác 3D (3D Geodesic Hexagonal Dome) bao trùm lấy nửa trên viên bi cái
-            var dome = SkillFx.BuildAegisDomeWireframe("AegisHexDome3D", root, cyanTech, whiteTech, 0.039f);
-            dome.transform.localPosition = new Vector3(0f, -0.006f, 0f);
-            dome.AddComponent<SkillSpin>().degreesPerSecond = 42f;
+            var runeQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            runeQuad.name = "AegisSacredRunicQuad";
+            var rCol = runeQuad.GetComponent<Collider>();
+            if (rCol != null) Destroy(rCol);
+            runeQuad.transform.SetParent(sacredBaseOuter.transform, false);
+            runeQuad.transform.localPosition = Vector3.zero;
+            runeQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            runeQuad.transform.localScale = new Vector3(0.168f, 0.168f, 1f);
+            var rMr = runeQuad.GetComponent<MeshRenderer>();
+            if (rMr != null)
+            {
+                rMr.sharedMaterial = SkillFx.GetAegisSacredRunicCircleMaterial();
+                rMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rMr.receiveShadows = false;
+                rMr.sortingOrder = 2;
+            }
+            SkillFx.NewCircle("OuterGoldRunicRim", sacredBaseOuter.transform, royalGold, 0.068f, 0.0032f, 52);
+            SkillFx.NewCircle("MidWarmGoldRim", sacredBaseOuter.transform, warmGold, 0.056f, 0.0024f, 48);
+            sacredBaseOuter.AddComponent<SkillSpin>().degreesPerSecond = -38f;
 
-            // 3. Ba Ấn Khiên Hộ Vệ (Orbiting Shield Crests) bay vòng quanh xích đạo bi cái
-            var orbitRoot = new GameObject("OrbitingShieldCrests");
+            // Ngôi sao 8 cánh & vòng cổ ngữ trong xoay ngược chiều
+            var sacredBaseInner = new GameObject("AegisSacredRunicBaseInner");
+            sacredBaseInner.transform.SetParent(root, false);
+            sacredBaseInner.transform.localPosition = new Vector3(0f, -0.0242f, 0f);
+            SkillFx.NewStarBurst("OctagramSacredStar", sacredBaseInner.transform, royalGold, 0.055f, 0.028f, 8, 0.0024f);
+            SkillFx.NewCircle("InnerCyanBaseRing", sacredBaseInner.transform, celestialCyan, 0.044f, 0.0024f, 44);
+            sacredBaseInner.AddComponent<SkillSpin>().degreesPerSecond = 52f;
+
+            // 2. Vòm Khiên Lục Giác Tổ Ong 3D bán trong suốt (3D Honeycomb Geodesic Dome Mesh) bao bọc trọn vẹn bi cái
+            var domeRoot = new GameObject("SacredAegisHoneycombDomeRoot");
+            domeRoot.transform.SetParent(root, false);
+            domeRoot.transform.localPosition = new Vector3(0f, -0.0238f, 0f);
+
+            var domeMeshGo = SkillFx.BuildSacredAegisHoneycombDomeMesh("AegisHoneycombDomeMesh", domeRoot.transform, 0.053f, 1.05f, 40, 16);
+            domeMeshGo.transform.localPosition = Vector3.zero;
+
+            // Khung sườn lục giác ánh sáng bổ trợ trên bề mặt vòm
+            var domeWire = SkillFx.BuildAegisDomeWireframe("AegisDomeWireframe", domeRoot.transform, celestialCyan, royalGold, 0.0535f);
+            domeWire.transform.localPosition = Vector3.zero;
+            domeRoot.AddComponent<SkillSpin>().degreesPerSecond = 26f;
+
+            // 3. Ba Tấm Khiên Hiệp Sĩ Vàng Kim 3D (ag_knight_shield_crest.png) + Dải Lụa Ánh Sáng bay tuần tra quanh xích đạo vòm
+            var orbitRoot = new GameObject("OrbitingKnightShieldCrests");
             orbitRoot.transform.SetParent(root, false);
-            orbitRoot.transform.localPosition = new Vector3(0f, 0.004f, 0f);
+            orbitRoot.transform.localPosition = new Vector3(0f, 0.002f, 0f);
+
+            Material crestMat = SkillFx.GetAegisKnightShieldCrestMaterial();
+            const float orbitR = 0.058f;
             for (int i = 0; i < 3; i++)
             {
                 float a = i * (Mathf.PI * 2f / 3f);
-                var crest = new GameObject("ShieldCrest_" + i);
-                crest.transform.SetParent(orbitRoot.transform, false);
-                crest.transform.localPosition = new Vector3(Mathf.Cos(a) * 0.045f, 0f, Mathf.Sin(a) * 0.045f);
-                crest.transform.localRotation = Quaternion.Euler(25f, -a * Mathf.Rad2Deg + 90f, 0f);
-                SkillFx.NewPolygon("OuterCrest", crest.transform, goldHoly, 0.013f, 0.0032f, 5, -18f);
-                SkillFx.NewPolygon("InnerCrest", crest.transform, whiteTech, 0.0085f, 0.0024f, 5, -18f);
+                float deg = a * Mathf.Rad2Deg;
+
+                var crestPivot = new GameObject("KnightShieldCrest_" + i);
+                crestPivot.transform.SetParent(orbitRoot.transform, false);
+                crestPivot.transform.localPosition = new Vector3(Mathf.Cos(a) * orbitR, 0.002f, Mathf.Sin(a) * orbitR);
+                // Hướng mặt tấm khiên ra phía ngoài vòm và hơi nghiêng theo độ cong vòm bán cầu
+                Vector3 outward = new Vector3(Mathf.Cos(a), 0.16f, Mathf.Sin(a)).normalized;
+                crestPivot.transform.localRotation = Quaternion.LookRotation(outward, Vector3.up);
+
+                var shieldQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                shieldQuad.name = "KnightShieldQuad_" + i;
+                var sCol = shieldQuad.GetComponent<Collider>();
+                if (sCol != null) Destroy(sCol);
+                shieldQuad.transform.SetParent(crestPivot.transform, false);
+                shieldQuad.transform.localPosition = Vector3.zero;
+                shieldQuad.transform.localRotation = Quaternion.identity;
+                shieldQuad.transform.localScale = new Vector3(0.032f, 0.036f, 1f);
+                var sMr = shieldQuad.GetComponent<MeshRenderer>();
+                if (sMr != null)
+                {
+                    sMr.sharedMaterial = crestMat;
+                    sMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    sMr.receiveShadows = false;
+                    sMr.sortingOrder = 7;
+                }
+
+                // Khung viền khiên hiệp sĩ 3D phát sáng sắc nét phía sau & trước tấm khiên
+                var rimShield = SkillFx.NewPolygon("ShieldGoldRim", crestPivot.transform, royalGold, 0.0145f, 0.0022f, 5, -18f);
+                rimShield.transform.localRotation = Quaternion.identity;
+                var innerGem = SkillFx.NewPolygon("ShieldCyanGem", crestPivot.transform, whitePure, 0.0055f, 0.0018f, 4, 45f);
+                innerGem.transform.localRotation = Quaternion.identity;
+                innerGem.transform.localPosition = new Vector3(0f, 0.001f, -0.001f);
+
+                // Dải lụa ánh sáng Vàng Hoàng Gia (Golden Light Ribbon Trail) uốn cong bám đuôi mỗi tấm khiên
+                var ribbonGlow = SkillFx.NewArc("ShieldOrbitRibbonGlow_" + i, orbitRoot.transform, new Color(royalGold.r, royalGold.g, royalGold.b, 0.72f), orbitR, 0.0046f, deg - 68f, deg - 8f, 20);
+                ribbonGlow.startColor = new Color(royalGold.r, royalGold.g, royalGold.b, 0.05f);
+                ribbonGlow.endColor = new Color(royalGold.r, royalGold.g, royalGold.b, 0.88f);
+
+                var ribbonCore = SkillFx.NewArc("ShieldOrbitRibbonCore_" + i, orbitRoot.transform, whitePure, orbitR, 0.0018f, deg - 55f, deg - 8f, 16);
+                ribbonCore.startColor = new Color(warmGold.r, warmGold.g, warmGold.b, 0.0f);
+                ribbonCore.endColor = whitePure;
             }
-            orbitRoot.AddComponent<SkillSpin>().degreesPerSecond = 135f;
+            orbitRoot.AddComponent<SkillSpin>().degreesPerSecond = 115f;
         }
 
-        private void BuildOverdriveBuffFx(Transform root, BallController cue)
+        /// <summary>
+        /// Hiệu ứng Cú Đánh Siêu Thanh (Skill #04 — Phiên Bản 1: MŨI TÊN NEON RỖNG &amp; LỐC XOÁY LỬA VÀNG-CAM):
+        /// - Quanh Bi Cái: Vòng Lốc Xoáy Lửa Vàng-Cam Rực Cháy (od_fire_vortex_aura.png - 1024x1024) cuộn tròn sát mặt nỉ
+        ///   kèm hạt tàn lửa vàng bay lên quanh thân bi trắng (giống hệt 100% ảnh mẫu Phiên Bản 1).
+        /// - Dọc Đường Ngắm (SkillOverdriveAimChevrons): 3 Mũi Tên Neon Rỗng Viền Kép (&gt; &gt; &gt;) tách rời nhau hoàn toàn,
+        ///   tuyệt đối KHÔNG có đường kẻ thẳng ở giữa và KHÔNG có khung xương cá hai bên!
+        /// - Quanh Bi Mục Tiêu (khi ngắm): Vòng lửa khóa mục tiêu dưới đáy + Quầng Lửa Vàng-Cam Bốc Cao bao quanh viên bi mục tiêu!
+        /// </summary>
+        private void BuildOverdriveBuffFx(Transform root, BallController cue, bool isLocalOwner)
         {
-            Color whiteHot = new Color(1.0f, 0.99f, 0.94f, 1f);
-            Color goldCore = new Color(1.0f, 0.88f, 0.36f, 1f);
-            Color crimsonPlasma = new Color(1.0f, 0.16f, 0.34f, 1f);
-            Color iceCyan = new Color(0.55f, 0.98f, 1.0f, 1f);
-            Color electricCyan = new Color(0.0f, 0.78f, 1.0f, 1f);
+            Color whiteHot = new Color(1.00f, 0.99f, 0.90f, 1f);
+            Color goldCore = new Color(1.00f, 0.84f, 0.26f, 1f);
+            Color orangeFire = new Color(1.00f, 0.45f, 0.05f, 1f);
+            Color deepFlame = new Color(0.95f, 0.24f, 0.02f, 1f);
 
-            // 1. Lò Phản Ứng Lục Giác Sét-Lửa (Hyper-Railgun Plasma Reactor Halo — 1024x1024 Texture) dưới chân bi cái
-            var haloOuterPivot = new GameObject("OverdriveRailgunHaloOuter");
-            haloOuterPivot.transform.SetParent(root, false);
-            haloOuterPivot.transform.localPosition = new Vector3(0f, -0.0246f, 0f);
+            // 1. Vòng Lốc Xoáy Lửa Vàng-Cam Kép (Swirling Fire Vortex — od_fire_vortex_aura.png) cuộn quanh chân bi cái
+            var vortexOuterPivot = new GameObject("OverdriveFireVortexOuter");
+            vortexOuterPivot.transform.SetParent(root, false);
+            vortexOuterPivot.transform.localPosition = new Vector3(0f, -0.0246f, 0f);
 
-            var haloQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            haloQuad.name = "RailgunPlasmaHaloQuad";
-            haloQuad.transform.SetParent(haloOuterPivot.transform, false);
-            haloQuad.transform.localPosition = Vector3.zero;
-            haloQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            haloQuad.transform.localScale = new Vector3(0.172f, 0.172f, 1f);
-            var col = haloQuad.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            var mr = haloQuad.GetComponent<MeshRenderer>();
-            if (mr != null)
+            var vortexQuad1 = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            vortexQuad1.name = "FireVortexOuterQuad";
+            vortexQuad1.transform.SetParent(vortexOuterPivot.transform, false);
+            vortexQuad1.transform.localPosition = Vector3.zero;
+            vortexQuad1.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            vortexQuad1.transform.localScale = new Vector3(0.168f, 0.168f, 1f);
+            var col1 = vortexQuad1.GetComponent<Collider>();
+            if (col1 != null) Destroy(col1);
+            var mr1 = vortexQuad1.GetComponent<MeshRenderer>();
+            if (mr1 != null)
             {
-                mr.sharedMaterial = SkillFx.GetOverdriveRailgunHaloMaterial();
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                mr.receiveShadows = false;
-                mr.sortingOrder = 2;
+                mr1.sharedMaterial = SkillFx.GetOverdriveFireVortexMaterial();
+                mr1.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr1.receiveShadows = false;
+                mr1.sortingOrder = 2;
             }
-            SkillFx.NewPolygon("OuterCrimsonHex", haloOuterPivot.transform, crimsonPlasma, 0.060f, 0.0042f, 6, 30f);
-            SkillFx.NewPolygon("OuterGoldHex", haloOuterPivot.transform, goldCore, 0.059f, 0.0022f, 6, 30f);
-            haloOuterPivot.AddComponent<SkillSpin>().degreesPerSecond = -56f;
+            SkillFx.NewCircle("OuterFlameRing", vortexOuterPivot.transform, new Color(orangeFire.r, orangeFire.g, orangeFire.b, 0.82f), 0.056f, 0.0038f, 48);
+            vortexOuterPivot.AddComponent<SkillSpin>().degreesPerSecond = -140f;
 
-            // Lớp phản ứng lục giác băng điện bên trong xoay ngược chiều
-            var haloInnerPivot = new GameObject("OverdriveRailgunHaloInner");
-            haloInnerPivot.transform.SetParent(root, false);
-            haloInnerPivot.transform.localPosition = new Vector3(0f, -0.0242f, 0f);
-            SkillFx.NewPolygon("InnerCyanGlowHex", haloInnerPivot.transform, electricCyan, 0.045f, 0.0046f, 6, 0f);
-            SkillFx.NewPolygon("InnerCyanCoreHex", haloInnerPivot.transform, iceCyan, 0.045f, 0.0022f, 6, 0f);
-            haloInnerPivot.AddComponent<SkillSpin>().degreesPerSecond = 84f;
+            // Lớp xoáy lửa thứ 2 bên trong xoay nhanh hơn tạo hiệu ứng ngọn lửa cuộn xoáy sống động
+            var vortexInnerPivot = new GameObject("OverdriveFireVortexInner");
+            vortexInnerPivot.transform.SetParent(root, false);
+            vortexInnerPivot.transform.localPosition = new Vector3(0f, -0.0241f, 0f);
 
-            // 2. Nòng Pháo Điện Từ Kép & Cổng Gia Tốc Siêu Thanh (>>>>> + Sét Zíc-Zắc Đôi) dọc tia ngắm
-            var chevronsGo = new GameObject("OverdriveRailgunBarrel");
-            chevronsGo.transform.SetParent(root, false);
-            chevronsGo.transform.localPosition = new Vector3(0f, -0.0235f, 0f);
-            var chevComp = chevronsGo.AddComponent<SkillOverdriveAimChevrons>();
-            chevComp.Init(this, cameraDirector, whiteHot, goldCore, crimsonPlasma);
+            var vortexQuad2 = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            vortexQuad2.name = "FireVortexInnerQuad";
+            vortexQuad2.transform.SetParent(vortexInnerPivot.transform, false);
+            vortexQuad2.transform.localPosition = Vector3.zero;
+            vortexQuad2.transform.localRotation = Quaternion.Euler(90f, 45f, 0f);
+            vortexQuad2.transform.localScale = new Vector3(0.132f, 0.132f, 1f);
+            var col2 = vortexQuad2.GetComponent<Collider>();
+            if (col2 != null) Destroy(col2);
+            var mr2 = vortexQuad2.GetComponent<MeshRenderer>();
+            if (mr2 != null)
+            {
+                mr2.sharedMaterial = SkillFx.GetOverdriveFireVortexMaterial();
+                mr2.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr2.receiveShadows = false;
+                mr2.sortingOrder = 3;
+            }
+            SkillFx.NewCircle("InnerWhiteGoldRing", vortexInnerPivot.transform, goldCore, 0.041f, 0.0028f, 40);
+            vortexInnerPivot.AddComponent<SkillSpin>().degreesPerSecond = -220f;
 
-            // 3. Đa tầng đuôi Sét-Lửa Bi Cái (Lõi Băng Điện Cyan-Trắng + Tia Sét Zíc-Zắc bám đuôi bi cái khi bắn)
-            var coreTrailGo = new GameObject("OverdriveCyanWhiteCoreTrail");
+            // Quầng lửa mỏng bốc nhẹ quanh lưng bi cái (Low Flame Shroud)
+            var cueFlameShroud = SkillFx.BuildVolumetricOpenCylinder(
+                "CueBallFlameShroud", root,
+                0.036f, 0.044f, 0.032f,
+                orangeFire, goldCore, deepFlame,
+                0.48f, 0.24f, 0.0f, 32, 8, 4);
+            cueFlameShroud.transform.localPosition = new Vector3(0f, -0.024f, 0f);
+            cueFlameShroud.AddComponent<SkillSpin>().degreesPerSecond = -160f;
+
+            // 2. Ba Mũi Tên Neon Rỗng Viền Kép (> > >) & Quầng Lửa Bốc Cao Quanh Bi Mục Tiêu (Phiên Bản 1)
+            if (isLocalOwner)
+            {
+                var chevronsGo = new GameObject("OverdriveSupersonicChevronsV1");
+                chevronsGo.transform.SetParent(root, false);
+                chevronsGo.transform.localPosition = new Vector3(0f, -0.0235f, 0f);
+                var chevComp = chevronsGo.AddComponent<SkillOverdriveAimChevrons>();
+                chevComp.Init(this, cameraDirector, whiteHot, goldCore, orangeFire);
+            }
+
+            // 3. Đuôi Sao Chổi Lửa Vàng-Cam Rực Cháy bám theo bi cái khi bắn (Fiery Golden-Orange Comet Trail)
+            var coreTrailGo = new GameObject("OverdriveWhiteGoldCoreTrail");
             coreTrailGo.transform.SetParent(root, false);
             var coreTrail = coreTrailGo.AddComponent<TrailRenderer>();
-            coreTrail.sharedMaterial = SkillFx.UnlitMaterial(iceCyan, 2.8f);
-            coreTrail.time = 0.28f;
-            coreTrail.startWidth = 0.024f;
+            coreTrail.sharedMaterial = SkillFx.UnlitMaterial(whiteHot, 2.8f);
+            coreTrail.time = 0.30f;
+            coreTrail.startWidth = 0.026f;
             coreTrail.endWidth = 0f;
             coreTrail.startColor = whiteHot;
-            coreTrail.endColor = new Color(0f, 0.82f, 1f, 0f);
+            coreTrail.endColor = new Color(1.0f, 0.82f, 0.22f, 0f);
             coreTrail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            var goldTrailGo = new GameObject("OverdriveGoldInnerTrail");
+            var goldTrailGo = new GameObject("OverdriveOrangeGoldFlameTrail");
             goldTrailGo.transform.SetParent(root, false);
             var goldTrail = goldTrailGo.AddComponent<TrailRenderer>();
             goldTrail.sharedMaterial = SkillFx.UnlitMaterial(goldCore, 2.6f);
-            goldTrail.time = 0.34f;
-            goldTrail.startWidth = 0.036f;
+            goldTrail.time = 0.38f;
+            goldTrail.startWidth = 0.042f;
             goldTrail.endWidth = 0f;
             goldTrail.startColor = goldCore;
-            goldTrail.endColor = new Color(1f, 0.20f, 0.35f, 0f);
+            goldTrail.endColor = new Color(1.0f, 0.36f, 0.04f, 0f);
             goldTrail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         private void BuildShockwaveBuffFx(Transform root, BallController cue)
         {
-            Color amberBlast = new Color(1.0f, 0.72f, 0.16f, 1f);
-            Color cyanEmp = new Color(0.24f, 0.94f, 1.0f, 1f);
-            Color whiteSpark = new Color(1.0f, 0.96f, 0.82f, 1f);
+            // Bảng màu Khoa Học Viễn Tưởng — Pháo Ion Quỹ Đạo (khớp 100% Hình 1: Cue Ball Armed State)
+            Color ionCyan = new Color(0.00f, 0.85f, 1.00f, 1f);
+            Color hazardOrange = new Color(1.00f, 0.42f, 0.00f, 1f);
+            Color amberGold = new Color(1.00f, 0.76f, 0.22f, 1f);
+            Color whitePlatinum = new Color(0.95f, 0.99f, 1.00f, 1f);
 
-            // 1. Đế bát giác tích điện dưới chân bi cái
-            var baseRing = new GameObject("ShockwaveChargeBase");
-            baseRing.transform.SetParent(root, false);
-            baseRing.transform.localPosition = new Vector3(0f, -0.024f, 0f);
-            SkillFx.NewPolygon("OctagonFrame", baseRing.transform, amberBlast, 0.048f, 0.0045f, 8, 22.5f);
-            SkillFx.NewStarBurst("ElectricStar", baseRing.transform, cyanEmp, 0.044f, 0.028f, 8, 0.0028f);
-            baseRing.AddComponent<SkillSpin>().degreesPerSecond = 140f;
+            // =========================================================================
+            // 1. TẦNG ĐÁY: ĐĨA LÒ PHẢN ỨNG ION (ION REACTOR BASE DISC - sn_ion_reactor_base.png)
+            // =========================================================================
+            var reactorBaseRoot = new GameObject("IonReactorBaseRoot");
+            reactorBaseRoot.transform.SetParent(root, false);
+            reactorBaseRoot.transform.localPosition = new Vector3(0f, -0.0246f, 0f);
 
-            // 2. Hai vành đai hồ quang điện nghiêng 3D (Gyroscopic Plasma Rings) quay quanh tâm bi cái
-            var gyro = new GameObject("GyroPlasmaRings");
-            gyro.transform.SetParent(root, false);
-            gyro.transform.localPosition = new Vector3(0f, 0.002f, 0f);
-            var ringA = SkillFx.NewCircle("PlasmaOrbitA", gyro.transform, amberBlast, 0.038f, 0.0036f, 36);
-            ringA.transform.localRotation = Quaternion.Euler(58f, 0f, 0f);
-            var ringB = SkillFx.NewCircle("PlasmaOrbitB", gyro.transform, cyanEmp, 0.038f, 0.0034f, 36);
-            ringB.transform.localRotation = Quaternion.Euler(122f, 60f, 0f);
-            var ringC = SkillFx.NewPolygon("EquatorialHex", gyro.transform, whiteSpark, 0.041f, 0.0028f, 6, 0f);
-            ringC.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            gyro.AddComponent<SkillSpin>().degreesPerSecond = 260f;
+            var reactorQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            reactorQuad.name = "IonReactorBaseQuad";
+            var rqCol = reactorQuad.GetComponent<Collider>();
+            if (rqCol != null) Destroy(rqCol);
+            reactorQuad.transform.SetParent(reactorBaseRoot.transform, false);
+            reactorQuad.transform.localPosition = Vector3.zero;
+            reactorQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            reactorQuad.transform.localScale = new Vector3(0.138f, 0.138f, 1f);
+            var rqMr = reactorQuad.GetComponent<MeshRenderer>();
+            if (rqMr != null)
+            {
+                rqMr.sharedMaterial = SkillFx.GetSciFiIonReactorBaseMaterial();
+                rqMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rqMr.receiveShadows = false;
+                rqMr.sortingOrder = 2;
+            }
+            reactorBaseRoot.AddComponent<SkillSpin>().degreesPerSecond = 26f;
+
+            // Vòng lõi phân đoạn Bạc Bạch Kim xoay ngược chiều tạo chiều sâu cơ khí lò phản ứng
+            var counterCore = new GameObject("ReactorCounterCore");
+            counterCore.transform.SetParent(root, false);
+            counterCore.transform.localPosition = new Vector3(0f, -0.0240f, 0f);
+            SkillFx.NewSegmentedArcRing("PlatinumCoreArcs", counterCore.transform, whitePlatinum, 0.036f, 0.0028f, 6, 0.62f, 8);
+            SkillFx.NewPolygon("InnerIonOctagon", counterCore.transform, ionCyan, 0.044f, 0.0022f, 8, 22.5f);
+            counterCore.AddComponent<SkillSpin>().degreesPerSecond = -42f;
+
+            // 4 Ngàm Khóa Góc Cam Chiến Thuật (#FF6B00) ôm ngoài Đĩa Lò Phản Ứng
+            var cornerFrame = new GameObject("HazardOrangeBrackets");
+            cornerFrame.transform.SetParent(root, false);
+            cornerFrame.transform.localPosition = new Vector3(0f, -0.0238f, 0f);
+            SkillFx.NewCornerBrackets("OrangeTargetBrackets", cornerFrame.transform, hazardOrange, 0.062f, 0.34f, 0.0036f);
+            var bracketPulse = cornerFrame.AddComponent<SkillPulseScale>();
+            bracketPulse.amplitude = 0.055f;
+            bracketPulse.frequency = 4.2f;
+
+            // =========================================================================
+            // 2. TẦNG GIỮA: KHIÊN TỔ ONG LỤC GIÁC 3D & 2 VÀNH CON QUAY PLASMA NGHIÊNG + TIA HỒ QUANG
+            // =========================================================================
+            var shieldRoot = new GameObject("GeodesicPlasmaShield3D");
+            shieldRoot.transform.SetParent(root, false);
+            shieldRoot.transform.localPosition = new Vector3(0f, -0.012f, 0f);
+
+            var miniDome = SkillFx.BuildSciFiGeodesicDomeMesh(
+                "CueHexShieldDome", shieldRoot.transform, 0.0345f, 1.18f, 20, 7, false);
+            var miniMr = miniDome.GetComponent<MeshRenderer>();
+            if (miniMr != null) miniMr.sortingOrder = 4;
+
+            var miniWire = SkillFx.BuildSciFiGeodesicWireframeOverlay(
+                "CueHexShieldWire", shieldRoot.transform, 0.0348f, 1.18f,
+                new Color(0.0f, 0.88f, 1.0f, 0.68f),
+                new Color(1.0f, 0.45f, 0.05f, 0.72f),
+                new Color(0.92f, 0.99f, 1.0f, 0.78f));
+            shieldRoot.AddComponent<SkillSpin>().degreesPerSecond = -34f;
+
+            // Vành Con Quay Plasma 1 (Ion Cyan #00D8FF nghiêng 56°)
+            var gyroCyanRoot = new GameObject("GyroPlasmaRing_IonCyan");
+            gyroCyanRoot.transform.SetParent(root, false);
+            gyroCyanRoot.transform.localPosition = new Vector3(0f, 0.002f, 0f);
+            gyroCyanRoot.transform.localRotation = Quaternion.Euler(56f, 18f, 0f);
+            var ringCyanGlow = SkillFx.NewCircle("CyanOrbitGlow", gyroCyanRoot.transform, new Color(0f, 0.85f, 1f, 0.52f), 0.0435f, 0.0068f, 44);
+            ringCyanGlow.transform.localRotation = Quaternion.identity;
+            var ringCyanCore = SkillFx.NewCircle("CyanOrbitCore", gyroCyanRoot.transform, whitePlatinum, 0.0435f, 0.0024f, 44);
+            ringCyanCore.transform.localRotation = Quaternion.identity;
+            var spinCyan = gyroCyanRoot.AddComponent<SkillOrbitTiltSpin>();
+            spinCyan.eulerVelocity = new Vector3(65f, 220f, 35f);
+
+            // Vành Con Quay Plasma 2 (Tactical Hazard Orange #FF6B00 nghiêng đối xứng -56°)
+            var gyroOrangeRoot = new GameObject("GyroPlasmaRing_HazardOrange");
+            gyroOrangeRoot.transform.SetParent(root, false);
+            gyroOrangeRoot.transform.localPosition = new Vector3(0f, 0.002f, 0f);
+            gyroOrangeRoot.transform.localRotation = Quaternion.Euler(-56f, -42f, 0f);
+            var ringOrangeGlow = SkillFx.NewCircle("OrangeOrbitGlow", gyroOrangeRoot.transform, new Color(1f, 0.42f, 0f, 0.58f), 0.0450f, 0.0065f, 44);
+            ringOrangeGlow.transform.localRotation = Quaternion.identity;
+            var ringOrangeCore = SkillFx.NewCircle("OrangeOrbitCore", gyroOrangeRoot.transform, amberGold, 0.0450f, 0.0024f, 44);
+            ringOrangeCore.transform.localRotation = Quaternion.identity;
+            var spinOrange = gyroOrangeRoot.AddComponent<SkillOrbitTiltSpin>();
+            spinOrange.eulerVelocity = new Vector3(-58f, -195f, 48f);
+
+            // 6 Tia Sét Hồ Quang Ion nhảy múa trên bề mặt bi cái & nối ra 2 vành Gyroscope
+            var surfaceArcsGo = new GameObject("CueIonSurfaceArcs");
+            surfaceArcsGo.transform.SetParent(root, false);
+            surfaceArcsGo.transform.localPosition = Vector3.zero;
+            surfaceArcsGo.AddComponent<SkillCueIonSurfaceArcs>();
+
+            // =========================================================================
+            // 3. TẦNG ĐỈNH: VỆ TINH PHÁO ION QUỸ ĐẠO 3D CHÂN THẬT (ORBITAL ION BEACON)
+            // =========================================================================
+            var satGo = SkillFx.BuildRealisticOrbitalIonSatellite("OrbitalIonBeacon3D", root, 1.18f);
+            satGo.AddComponent<SkillFaceCameraYaw>();
+
+            // =========================================================================
+            // 4. VỆT ĐUÔI PLASMA KÉP TRÊN BI CÁI KHI PHÓNG TỚI BI MỤC TIÊU
+            // =========================================================================
+            if (cue != null)
+            {
+                var cyanTrailGo = new GameObject("ShockwaveIonCyanTrail");
+                cyanTrailGo.transform.SetParent(root, false);
+                var cyanTrail = cyanTrailGo.AddComponent<TrailRenderer>();
+                cyanTrail.sharedMaterial = SkillFx.UnlitMaterial(ionCyan, 2.4f);
+                cyanTrail.time = 0.34f;
+                cyanTrail.startWidth = 0.044f;
+                cyanTrail.endWidth = 0f;
+                cyanTrail.startColor = new Color(0f, 0.85f, 1f, 0.90f);
+                cyanTrail.endColor = new Color(0f, 0.55f, 1f, 0f);
+                cyanTrail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                var orangeTrailGo = new GameObject("ShockwaveHazardOrangeTrail");
+                orangeTrailGo.transform.SetParent(root, false);
+                var orangeTrail = orangeTrailGo.AddComponent<TrailRenderer>();
+                orangeTrail.sharedMaterial = SkillFx.UnlitMaterial(hazardOrange, 2.5f);
+                orangeTrail.time = 0.26f;
+                orangeTrail.startWidth = 0.024f;
+                orangeTrail.endWidth = 0f;
+                orangeTrail.startColor = amberGold;
+                orangeTrail.endColor = new Color(1f, 0.38f, 0f, 0f);
+                orangeTrail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
 
         private void BuildMagneticAnchorBuffFx(Transform root)
@@ -2034,6 +2408,8 @@ namespace Game.Billiards.Skills
             UI.AimGuide.OracleOverheadActive = false;
             UI.AimGuide.OverdriveActive = false;
             UI.AimGuide.MagneticAnchorActive = false;
+            UI.AimGuide.ShockwaveNovaActive = false;
+            UI.AimGuide.PhantomCueActive = false;
             if (buffFxRoot != null) Destroy(buffFxRoot);
             buffFxRoot = null;
             foreach (var r in magnetRings) if (r != null) Destroy(r);
@@ -2093,6 +2469,8 @@ namespace Game.Billiards.Skills
             foreach (var b in ballManager.AllBalls)
             {
                 if (b == null || b == cue || b.SphereCollider == null) continue;
+                // TUYỆT ĐỐI bỏ qua các viên bi đã rơi xuống lỗ hoặc đang inactive để không bao giờ sinh hiệu ứng khói ở các lỗ!
+                if (b.IsPocketed || !b.gameObject.activeInHierarchy) continue;
                 bool ignore = IsOpponentGroupBallForOwner(owner, b);
                 if (!ignore) continue;
                 UnityEngine.Physics.IgnoreCollision(cue.SphereCollider, b.SphereCollider, true);
@@ -2135,8 +2513,8 @@ namespace Game.Billiards.Skills
             if (phantomPropBlock == null)
             {
                 phantomPropBlock = new MaterialPropertyBlock();
-                // Làm bi đối phương trong suốt (alpha ~0.38) và tối màu xuống một chút để thấy rõ hiệu ứng xuyên thấu
-                Color phantomTint = new Color(0.36f, 0.42f, 0.52f, 0.38f);
+                // Làm bi đối phương trong suốt như thủy tinh linh hồn (alpha ~0.42) vẫn nhìn rõ số bi ở tâm như Panel 1 (#9, #11)
+                Color phantomTint = new Color(0.54f, 0.78f, 0.84f, 0.42f);
                 phantomPropBlock.SetColor("_BaseColor", phantomTint);
                 phantomPropBlock.SetColor("_Color", phantomTint);
             }
@@ -2166,9 +2544,15 @@ namespace Game.Billiards.Skills
                 {
                     mr.SetPropertyBlock(phantomPropBlock);
                 }
+                if (!b.IsPocketed && b.gameObject.activeInHierarchy)
+                {
+                    float clothY = table != null ? table.ClothSurfaceY : ballY - 0.0286f;
+                    SkillPhantomBallWraithAura.Attach(b, clothY);
+                }
             }
             else
             {
+                SkillPhantomBallWraithAura.Detach(b);
                 if (phantomOrigMats.TryGetValue(b, out Material origMat) && origMat != null)
                 {
                     mr.sharedMaterial = origMat;
@@ -2302,10 +2686,12 @@ namespace Game.Billiards.Skills
                     struck.Rigidbody.velocity = sv;
                     struck.Rigidbody.angularVelocity = Vector3.Cross(Vector3.up, sv) / Mathf.Max(0.01f, rBall);
                     struck.SyncPreStepState();
-                    SkillBlastedBallTrail.Attach(struck.transform, new Color(1f, 0.74f, 0.18f, 1f));
+                    SkillBlastedBallTrail.Attach(struck.transform, new Color(1f, 0.45f, 0.04f, 1f));
                 }
 
                 // Sóng xung kích bán kính 38cm (NovaRadius = 0.38m) hất văng mạnh mọi bi xung quanh (1.45 -> 4.65 m/s)
+                var blastedPositions = new List<Vector3>(8);
+                if (struck != null) blastedPositions.Add(struck.transform.position);
                 foreach (var b in ballManager.AllBalls)
                 {
                     if (b == null || b == cue || b == struck || b.IsPocketed || b.Rigidbody == null || b.Rigidbody.isKinematic) continue;
@@ -2321,9 +2707,10 @@ namespace Game.Billiards.Skills
                     b.Rigidbody.velocity = v;
                     b.Rigidbody.angularVelocity = Vector3.Cross(Vector3.up, v) / Mathf.Max(0.01f, rBall);
                     b.SyncPreStepState();
-                    SkillBlastedBallTrail.Attach(b.transform, new Color(0.26f, 0.94f, 1f, 1f));
+                    SkillBlastedBallTrail.Attach(b.transform, new Color(0.0f, 0.86f, 1.0f, 1f));
+                    blastedPositions.Add(b.transform.position);
                 }
-                SpawnShockwaveNovaBlastFx(center);
+                SpawnShockwaveNovaBlastFx(center, blastedPositions);
                 SkillAudio.PlayShockwaveNovaBlast();
             }
         }
@@ -2382,9 +2769,18 @@ namespace Game.Billiards.Skills
             if (!result.HasFoul || result.rackEnded || result.foul == FoulType.ShotClockExpired) return result;
 
             var cue = ballManager != null ? ballManager.CueBall : null;
-            if (cue != null && cue.IsPocketed)
+            Vector3 effectPos = aegisCuePos;
+            if (cue != null)
             {
-                cue.ResetTo(aegisCuePos, Quaternion.identity);
+                if (cue.IsPocketed || result.cueBallScratch)
+                {
+                    cue.ResetTo(aegisCuePos, Quaternion.identity);
+                    effectPos = aegisCuePos;
+                }
+                else
+                {
+                    effectPos = cue.transform.position;
+                }
             }
             Debug.Log($"[Skills] Khiên Miễn Phạt hóa giải lỗi {result.foul}: không cấp Ball-in-Hand cho đối thủ.");
             result.foul = FoulType.None;
@@ -2392,8 +2788,8 @@ namespace Game.Billiards.Skills
             result.calledShotMade = false;
 
             int rescueOwner = armedOwner >= 0 ? armedOwner : localIdx;
-            TriggerAegisMiracleRescue(rescueOwner, aegisCuePos);
-            RaiseToOthers(NetworkConstants.EVENT_SKILL_AEGIS_RESCUE, new float[] { rescueOwner, aegisCuePos.x, aegisCuePos.y, aegisCuePos.z });
+            TriggerAegisMiracleRescue(rescueOwner, effectPos);
+            RaiseToOthers(NetworkConstants.EVENT_SKILL_AEGIS_RESCUE, new float[] { rescueOwner, effectPos.x, effectPos.y, effectPos.z });
             return result;
         }
 
@@ -2424,32 +2820,61 @@ namespace Game.Billiards.Skills
             if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
             dir.Normalize();
 
-            // 1. Nón Sóng Xung Kích Phá Âm Thanh (Mach Shockwave Cones) phía trước bi cái
+            // 1. Hai Vòng Nón Xung Kích Phá Âm Thanh (2 Upright Sonic Boom Mach Rings + Khói Ngưng Tụ — khớp 100% ảnh mẫu Phiên Bản 1)
             var root = new GameObject("OverdriveLaunchMachCone");
             root.transform.position = new Vector3(pos.x, clothY + ballRadius, pos.z);
             root.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
 
-            Color whiteHot = new Color(1.0f, 0.98f, 0.92f, 1f);
-            Color goldCore = new Color(1.0f, 0.88f, 0.35f, 1f);
-            Color crimsonPlasma = new Color(1.0f, 0.16f, 0.34f, 1f);
-            Color iceCyan = new Color(0.45f, 0.96f, 1.0f, 1f);
+            Color whiteHot = new Color(1.00f, 0.99f, 0.92f, 1f);
+            Color goldCore = new Color(1.00f, 0.85f, 0.28f, 1f);
+            Color orangeFire = new Color(1.00f, 0.45f, 0.05f, 1f);
 
-            var mach1 = SkillFx.NewCircle("MachRingFront", root.transform, iceCyan, 0.046f, 0.0055f, 40);
-            mach1.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
-            mach1.transform.localPosition = new Vector3(0f, 0f, 0.016f);
+            // Vòng Nón Âm Thanh 1 (phía trước bi cái)
+            var mach1Glow = SkillFx.NewCircle("MachRingFrontGlow", root.transform, orangeFire, 0.048f, 0.0068f, 44);
+            mach1Glow.transform.localRotation = Quaternion.identity;
+            mach1Glow.transform.localPosition = new Vector3(0f, 0f, 0.024f);
+            var mach1Core = SkillFx.NewCircle("MachRingFrontCore", root.transform, whiteHot, 0.048f, 0.0028f, 44);
+            mach1Core.transform.localRotation = Quaternion.identity;
+            mach1Core.transform.localPosition = new Vector3(0f, 0f, 0.024f);
 
-            var mach2 = SkillFx.NewCircle("MachRingRear", root.transform, crimsonPlasma, 0.060f, 0.0046f, 40);
-            mach2.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
-            mach2.transform.localPosition = new Vector3(0f, 0f, -0.014f);
+            // Vòng Nón Âm Thanh 2 (lớn hơn phía sau vòng 1)
+            var mach2Glow = SkillFx.NewCircle("MachRingRearGlow", root.transform, goldCore, 0.064f, 0.0062f, 48);
+            mach2Glow.transform.localRotation = Quaternion.identity;
+            mach2Glow.transform.localPosition = new Vector3(0f, 0f, -0.012f);
+            var mach2Core = SkillFx.NewCircle("MachRingRearCore", root.transform, whiteHot, 0.064f, 0.0024f, 48);
+            mach2Core.transform.localRotation = Quaternion.identity;
+            mach2Core.transform.localPosition = new Vector3(0f, 0f, -0.012f);
 
-            var groundRing = SkillFx.NewPolygon("GroundHexBlast", root.transform, goldCore, 0.054f, 0.0048f, 6, 30f);
+            // Đám sương trắng ngưng tụ (Vapor Condensation Cloud) bao quanh 2 vòng nón âm thanh
+            for (int v = 0; v < 2; v++)
+            {
+                var vaporQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                vaporQuad.name = "SonicVaporMist_" + v;
+                var vCol = vaporQuad.GetComponent<Collider>();
+                if (vCol != null) Destroy(vCol);
+                vaporQuad.transform.SetParent(root.transform, false);
+                vaporQuad.transform.localPosition = new Vector3(0f, 0f, v == 0 ? 0.022f : -0.012f);
+                vaporQuad.transform.localRotation = Quaternion.identity;
+                float vs = v == 0 ? 0.125f : 0.155f;
+                vaporQuad.transform.localScale = new Vector3(vs, vs, 1f);
+                var vMr = vaporQuad.GetComponent<MeshRenderer>();
+                if (vMr != null)
+                {
+                    vMr.sharedMaterial = SkillFx.GetSoftSmokeCloudMaterial(new Color(1.0f, 0.96f, 0.88f, 0.42f));
+                    vMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    vMr.receiveShadows = false;
+                }
+            }
+
+            // Vòng sóng xung kích tròn trên mặt bàn
+            var groundRing = SkillFx.NewCircle("GroundSonicBlastRing", root.transform, goldCore, 0.056f, 0.0046f, 44);
             groundRing.transform.localPosition = new Vector3(0f, -ballRadius + 0.004f, 0f);
 
             var fade = root.AddComponent<SkillExpandFade>();
             fade.maxScale = 2.75f;
-            fade.duration = 0.46f;
+            fade.duration = 0.48f;
 
-            // 2. Bùng Nổ Tia Lửa Kim Loại & Sét Cao Thế Ngay Giữa Đầu Cơ Và Bi Cái (Cue-Tip / Cue-Ball Contact Spark Burst)
+            // 2. Bùng Nổ Tia Lửa Vàng-Cam Ngay Giữa Đầu Cơ Và Bi Cái Khi Bắn
             Vector3 contactPos = new Vector3(pos.x, clothY + ballRadius, pos.z) - dir * (ballRadius * 1.02f);
             var sparkGo = new GameObject("OverdriveCueTipContactSparks");
             sparkGo.transform.position = contactPos;
@@ -2469,37 +2894,43 @@ namespace Game.Billiards.Skills
             root.transform.position = new Vector3(pos.x, clothY + 0.028f, pos.z);
             root.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
 
-            Color whiteHot = new Color(1.0f, 0.98f, 0.92f, 1f);
-            Color goldFlame = new Color(1.0f, 0.86f, 0.32f, 1f);
-            Color crimsonPlasma = new Color(1.0f, 0.16f, 0.34f, 1f);
-            Color iceCyan = new Color(0.45f, 0.96f, 1.0f, 1f);
+            Color whiteHot = new Color(1.00f, 0.99f, 0.92f, 1f);
+            Color goldFlame = new Color(1.00f, 0.85f, 0.28f, 1f);
+            Color orangeFire = new Color(1.00f, 0.45f, 0.05f, 1f);
 
-            // 1. Hai Vòng Nón Phá Bức Tường Âm Thanh (Vertical Mach Shockwave Cones) dựng đứng
-            var coneA = SkillFx.NewCircle("SonicMachConeA", root.transform, iceCyan, 0.055f, 0.007f, 44);
-            coneA.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
-            var coneB = SkillFx.NewCircle("SonicMachConeB", root.transform, crimsonPlasma, 0.078f, 0.0055f, 44);
-            coneB.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
-            coneB.transform.localPosition = new Vector3(0f, 0f, -0.022f);
+            // 1. Hai Vòng Nón Phá Bức Tường Âm Thanh Vàng-Trắng (Vertical Mach Shockwave Rings) dựng đứng tại điểm va chạm
+            var coneAGlow = SkillFx.NewCircle("SonicMachConeAGlow", root.transform, orangeFire, 0.056f, 0.0075f, 44);
+            coneAGlow.transform.localRotation = Quaternion.identity;
+            var coneACore = SkillFx.NewCircle("SonicMachConeACore", root.transform, whiteHot, 0.056f, 0.0030f, 44);
+            coneACore.transform.localRotation = Quaternion.identity;
 
-            // 2. Chớp nổ sao 10 cánh Siêu Thanh + Lục giác xung lực trên mặt bàn
+            var coneBGlow = SkillFx.NewCircle("SonicMachConeBGlow", root.transform, goldFlame, 0.078f, 0.0062f, 48);
+            coneBGlow.transform.localRotation = Quaternion.identity;
+            coneBGlow.transform.localPosition = new Vector3(0f, 0f, -0.022f);
+            var coneBCore = SkillFx.NewCircle("SonicMachConeBCore", root.transform, whiteHot, 0.078f, 0.0025f, 48);
+            coneBCore.transform.localRotation = Quaternion.identity;
+            coneBCore.transform.localPosition = new Vector3(0f, 0f, -0.022f);
+
+            // 2. Chớp nổ sao 10 cánh Siêu Thanh + Vòng sóng lửa Vàng-Cam lan tỏa trên mặt bàn
             var ground = new GameObject("SonicGroundBurst");
             ground.transform.SetParent(root.transform, false);
             ground.transform.localPosition = new Vector3(0f, -0.022f, 0f);
             SkillFx.NewStarBurst("SonicStar10", ground.transform, whiteHot, 0.098f, 0.038f, 10, 0.0045f);
-            SkillFx.NewPolygon("SonicShockHex", ground.transform, goldFlame, 0.075f, 0.006f, 6, 30f);
+            SkillFx.NewCircle("SonicShockRingOuter", ground.transform, orangeFire, 0.082f, 0.0065f, 48);
+            SkillFx.NewCircle("SonicShockRingInner", ground.transform, goldFlame, 0.064f, 0.0042f, 44);
 
             var fade = root.AddComponent<SkillExpandFade>();
             fade.maxScale = 3.2f;
             fade.duration = 0.56f;
         }
 
-        private void SpawnShockwaveNovaBlastFx(Vector3 pos)
+        private void SpawnShockwaveNovaBlastFx(Vector3 pos, List<Vector3> blastedPositions = null)
         {
             float clothY = table != null ? table.ClothSurfaceY : pos.y - 0.0286f;
             var go = new GameObject("SkillShockwaveNovaBlast3D");
-            go.transform.position = new Vector3(pos.x, clothY + 0.005f, pos.z);
+            go.transform.position = new Vector3(pos.x, clothY + 0.0045f, pos.z);
             var burst = go.AddComponent<SkillNovaEmpBurst>();
-            burst.Init(NovaRadius);
+            burst.Init(NovaRadius, blastedPositions);
         }
 
         private void SpawnMagneticClampFx(Vector3 pos)
@@ -2561,8 +2992,9 @@ namespace Game.Billiards.Skills
                     {
                         cameraDirector.SwitchToOpponentCamera();
                     }
-                    Color qColor = SkillDefinitions.Get(id).Color;
-                    placementGhost = BuildQuantumTargetMarker("SwapHoverGhost", qColor, new Color(0.25f, 0.96f, 1f, 1f));
+                    Color cyberCyan = new Color(0.00f, 1.00f, 0.82f, 1f);
+                    Color cyberViolet = new Color(0.74f, 0.32f, 1.00f, 1f);
+                    placementGhost = BuildQuantumTargetMarker("SwapHoverGhost", cyberViolet, cyberCyan);
                     PlacementHint = SkillLocalization.Get("hint_swap_first");
                     break;
                 }
@@ -2584,6 +3016,8 @@ namespace Game.Billiards.Skills
             swapFirstMarker = null;
             if (swapTetherLine != null) Destroy(swapTetherLine.gameObject);
             swapTetherLine = null;
+            if (swapCyberConduit != null) Destroy(swapCyberConduit.gameObject);
+            swapCyberConduit = null;
             PlacementHint = "";
             if (notifyRemoteCancel)
             {
@@ -2641,7 +3075,7 @@ namespace Game.Billiards.Skills
             if (mode == 1 || trapPhaseActive)
             {
                 if (trapPhaseActive) EndTrapPhase(true);
-                else RestoreActiveTurnAfterSkillWait();
+                else RestoreActiveTurnAfterSkillWait(true);
             }
             else
             {
@@ -2675,7 +3109,7 @@ namespace Game.Billiards.Skills
                 turnManager.RaiseTurnChanged(nextPlayer);
             }
             msm.SetPhase(MatchPhase.Aiming);
-            RestoreActiveTurnAfterSkillWait();
+            RestoreActiveTurnAfterSkillWait(true);
         }
 
         private bool MouseOnTable(out Vector3 point)
@@ -2802,39 +3236,48 @@ namespace Game.Billiards.Skills
                     bool validOpposite = swapFirstBall >= 0 && hoveredIsObjectBall && (hoveredIsOpp != firstIsOpp);
                     bool valid = hoveredIsObjectBall && (swapFirstBall < 0 || hovered.BallNumber != swapFirstBall);
 
+                    Color cyberCyan = new Color(0.00f, 1.00f, 0.82f, 1f);
+                    Color cyberViolet = new Color(0.76f, 0.30f, 1.00f, 1f);
+
                     if (placementGhost != null)
                     {
-                        placementGhost.SetActive(hovered != null);
-                        if (hovered != null) placementGhost.transform.position = new Vector3(hovered.transform.position.x, clothY + 0.005f, hovered.transform.position.z);
-                        Color hoverTint = !hoveredIsObjectBall
-                            ? new Color(1f, 0.28f, 0.28f, 1f)
-                            : (swapFirstBall < 0
-                                ? (hoveredIsOpp ? new Color(1f, 0.32f, 0.88f, 1f) : new Color(0.20f, 0.96f, 1f, 1f))
-                                : (validOpposite ? (hoveredIsOpp ? new Color(1f, 0.32f, 0.88f, 1f) : new Color(0.20f, 0.96f, 1f, 1f)) : new Color(1f, 0.88f, 0.35f, 1f)));
-                        SetGhostTint(hoverTint);
+                        bool showGhost = hovered != null && (swapFirstBall < 0 || hovered.BallNumber != swapFirstBall);
+                        placementGhost.SetActive(showGhost);
+                        if (showGhost && hovered != null)
+                        {
+                            placementGhost.transform.position = new Vector3(hovered.transform.position.x, clothY + 0.003f, hovered.transform.position.z);
+                            if (!hoveredIsObjectBall)
+                            {
+                                Color invalidRed = new Color(1f, 0.28f, 0.28f, 1f);
+                                UpdateQuantumMarkerPalette(placementGhost, invalidRed, invalidRed);
+                            }
+                            else if (swapFirstBall < 0 || validOpposite)
+                            {
+                                Color pCol = hoveredIsOpp ? cyberViolet : cyberCyan;
+                                Color aCol = hoveredIsOpp ? cyberCyan : cyberViolet;
+                                UpdateQuantumMarkerPalette(placementGhost, pCol, aCol);
+                            }
+                            else
+                            {
+                                // Bi cùng nhóm với Bi 1 (click sẽ đổi Bi 1 sang bi này)
+                                Color pCol = hoveredIsOpp ? cyberViolet : cyberCyan;
+                                Color aCol = new Color(1f, 0.88f, 0.35f, 1f);
+                                UpdateQuantumMarkerPalette(placementGhost, pCol, aCol);
+                            }
+                        }
                     }
 
-                    // Nếu đã chọn Bi 1 -> vẽ dây tia năng lượng lượng tử nối từ Bi 1 tới vị trí con trỏ / Bi 2 đang nhắm
-                    if (swapFirstBall >= 0 && swapTetherLine != null && firstBall != null)
+                    // Nếu đã chọn Bi 1 -> vẽ Mạch Dẫn Bản Mạch Điện Tử (PCB Circuit Conduit + Luồng Voxel 3D) nối từ Bi 1 tới Bi 2 / con trỏ
+                    if (swapFirstBall >= 0 && firstBall != null)
                     {
-                        Vector3 startPt = new Vector3(firstBall.transform.position.x, clothY + 0.032f, firstBall.transform.position.z);
+                        Vector3 startPt = firstBall.transform.position;
                         Vector3 endPt = hovered != null
-                            ? new Vector3(hovered.transform.position.x, clothY + 0.032f, hovered.transform.position.z)
+                            ? hovered.transform.position
                             : (hasPoint ? new Vector3(p.x, clothY + 0.025f, p.z) : startPt);
-                        int nPts = swapTetherLine.positionCount;
-                        for (int i = 0; i < nPts; i++)
+                        if (swapCyberConduit != null)
                         {
-                            float u = i / (float)(nPts - 1);
-                            Vector3 pt = Vector3.Lerp(startPt, endPt, u);
-                            pt.y += Mathf.Sin(u * Mathf.PI) * 0.048f;
-                            swapTetherLine.SetPosition(i, pt);
+                            swapCyberConduit.UpdateEndpoints(startPt, endPt, clothY);
                         }
-                        Color startCol = firstIsOpp ? new Color(1f, 0.35f, 0.90f, 0.95f) : new Color(0.20f, 0.96f, 1f, 0.95f);
-                        Color endCol = validOpposite
-                            ? (firstIsOpp ? new Color(0.20f, 0.96f, 1f, 0.95f) : new Color(1f, 0.35f, 0.90f, 0.95f))
-                            : startCol;
-                        swapTetherLine.startColor = startCol;
-                        swapTetherLine.endColor = endCol;
                     }
 
                     if (UnityEngine.Input.GetMouseButtonDown(0) && valid)
@@ -2842,16 +3285,19 @@ namespace Game.Billiards.Skills
                         if (swapFirstBall < 0 || !validOpposite)
                         {
                             swapFirstBall = hovered.BallNumber;
-                            Color primaryCol = hoveredIsOpp ? new Color(1f, 0.32f, 0.88f, 1f) : new Color(0.20f, 0.96f, 1f, 1f);
-                            Color goldAccent = new Color(1f, 0.88f, 0.35f, 1f);
+                            Color primaryCol = hoveredIsOpp ? cyberViolet : cyberCyan;
+                            Color accentCol = hoveredIsOpp ? cyberCyan : cyberViolet;
                             SpawnFlash(hovered.transform.position, primaryCol);
                             if (swapFirstMarker != null) Destroy(swapFirstMarker);
-                            swapFirstMarker = BuildQuantumTargetMarker("SwapLockedFirstBall", primaryCol, goldAccent);
-                            swapFirstMarker.transform.position = new Vector3(hovered.transform.position.x, clothY + 0.005f, hovered.transform.position.z);
+                            swapFirstMarker = BuildQuantumTargetMarker("SwapLockedFirstBall", primaryCol, accentCol);
+                            swapFirstMarker.transform.position = new Vector3(hovered.transform.position.x, clothY + 0.003f, hovered.transform.position.z);
 
-                            if (swapTetherLine != null) Destroy(swapTetherLine.gameObject);
-                            swapTetherLine = SkillFx.NewLine("SwapQuantumTether", transform, primaryCol, 0.0048f, false, 20, true);
-                            swapTetherLine.alignment = LineAlignment.View;
+                            if (swapCyberConduit != null) Destroy(swapCyberConduit.gameObject);
+                            var conduitGo = new GameObject("SwapCyberMatrixConduit");
+                            conduitGo.transform.SetParent(transform, false);
+                            swapCyberConduit = conduitGo.AddComponent<SkillCyberMatrixConduit>();
+                            swapCyberConduit.Init(primaryCol, accentCol);
+                            swapCyberConduit.UpdateEndpoints(hovered.transform.position, hovered.transform.position, clothY);
 
                             SkillAudio.PlayQuantumSelectFirstBall();
                             PlacementHint = SkillLocalization.Format(hoveredIsOpp ? "hint_swap_second_own" : "hint_swap_second", swapFirstBall);
@@ -2865,6 +3311,33 @@ namespace Game.Billiards.Skills
                         }
                     }
                     break;
+                }
+            }
+        }
+
+        private static void UpdateQuantumMarkerPalette(GameObject marker, Color primaryCol, Color accentCol)
+        {
+            if (marker == null) return;
+            foreach (var tube in marker.GetComponentsInChildren<SkillCyberTechTube3D>(true))
+            {
+                if (tube.gameObject.name.Contains("Side"))
+                    tube.SetColors(accentCol, primaryCol);
+                else
+                    tube.SetColors(primaryCol, accentCol);
+            }
+            var hexBase = marker.transform.Find("CyberHexMatrixBase");
+            if (hexBase != null)
+            {
+                Color whiteHot = new Color(0.94f, 1.0f, 1.0f, 1f);
+                foreach (var lr in hexBase.GetComponentsInChildren<LineRenderer>(true))
+                {
+                    string n = lr.gameObject.name;
+                    Color c = primaryCol;
+                    if (n.Contains("Core") || n.Contains("Tick")) c = whiteHot;
+                    else if (n.Contains("Mid")) c = accentCol;
+                    else if (n.Contains("Fill")) c = Color.Lerp(primaryCol, whiteHot, 0.48f);
+                    lr.startColor = c;
+                    lr.endColor = c;
                 }
             }
         }
@@ -2961,6 +3434,11 @@ namespace Game.Billiards.Skills
                     if (!(photonEvent.CustomData is float[] d) || d.Length < 4) return;
                     int owner = Mathf.RoundToInt(d[0]);
                     Vector3 rescuePos = new Vector3(d[1], d[2], d[3]);
+                    var cue = ballManager != null ? ballManager.CueBall : null;
+                    if (cue != null && cue.IsPocketed)
+                    {
+                        cue.ResetTo(rescuePos, Quaternion.identity);
+                    }
                     TriggerAegisMiracleRescue(owner, rescuePos);
                     break;
                 }
@@ -3106,16 +3584,29 @@ namespace Game.Billiards.Skills
 
             var wheel = new GameObject("AfterglowWheel");
             wheel.transform.SetParent(go.transform, false);
-            SkillFx.NewCircle("OuterHalo", wheel.transform, primary, 0.045f, 0.0045f, 36);
-            SkillFx.NewPolygon("HexFrame", wheel.transform, accent, 0.039f, 0.0035f, 6, 30f);
-            SkillFx.NewCircle("InnerHalo", wheel.transform, primary, 0.031f, 0.003f, 28);
-            wheel.AddComponent<SkillSpin>().degreesPerSecond = 110f;
+            var hexQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            hexQuad.name = "AfterglowCyberHexQuad";
+            var qCol = hexQuad.GetComponent<Collider>();
+            if (qCol != null) Destroy(qCol);
+            hexQuad.transform.SetParent(wheel.transform, false);
+            hexQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            hexQuad.transform.localScale = new Vector3(0.145f, 0.145f, 1f);
+            var qMr = hexQuad.GetComponent<MeshRenderer>();
+            if (qMr != null)
+            {
+                qMr.sharedMaterial = SkillFx.GetQuantumCyberHexMatrixMaterial();
+                qMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                qMr.receiveShadows = false;
+                qMr.sortingOrder = 2;
+            }
+            SkillFx.NewPolygon("OuterHexHalo", wheel.transform, primary, 0.056f, 0.0042f, 6, 0f);
+            SkillFx.NewPolygon("HexFrame", wheel.transform, accent, 0.044f, 0.0032f, 6, 0f);
+            SkillFx.NewPolygon("InnerHexHalo", wheel.transform, primary, 0.032f, 0.0028f, 6, 0f);
+            wheel.AddComponent<SkillSpin>().degreesPerSecond = 65f;
 
-            var beacon = new GameObject("TopDiamondMarker");
-            beacon.transform.SetParent(go.transform, false);
+            var beacon = SkillFx.CreateCyberVoxelCube("TopVoxelBeacon", go.transform, 0.014f, primary, Color.white);
             beacon.transform.localPosition = new Vector3(0f, 0.082f, 0f);
-            var diamond = SkillFx.NewPolygon("Diamond", beacon.transform, accent, 0.015f, 0.0036f, 4, 45f);
-            diamond.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
+            beacon.transform.localRotation = Quaternion.Euler(35f, 45f, 0f);
             beacon.AddComponent<SkillSpin>().degreesPerSecond = -135f;
             comp.topBeacon = beacon.transform;
 
@@ -3163,92 +3654,133 @@ namespace Game.Billiards.Skills
     }
 
     /// <summary>
-    /// Nòng Pháo Điện Từ Kép & Cổng Gia Tốc Siêu Thanh (Hyper-Railgun Plasma Barrel — Phương Án 3):
-    /// - 2 Thanh Ray Kép (Ray Ngoài Lõi Vàng Kim / Glow Đỏ Hồng Ngọc + Ray Trong Lõi Băng Điện Cyan).
-    /// - 2 Dòng Tia Sét Cao Thế Zíc-Zắc (1 Cyan-Trắng, 1 Vàng-Đỏ) nhảy múa dọc giữa 2 thanh ray.
-    /// - 5 Cổng Gia Tốc Góc Cạnh (>>>>>) xen kẽ Vàng-Đỏ và Cyan-Lam phát xung sóng tiến về phía Bi Chạm Ảo.
+    /// Thước Ngắm Mũi Tên Neon Rỗng &amp; Quầng Lửa Bi Mục Tiêu (Skill #04 Cú Đánh Siêu Thanh — Phiên Bản 1: SUPERSONIC CHEVRONS):
+    /// - Dọc theo đường ngắm từ Bi Cái tới Bi Mục Tiêu: Hiển thị 3 Mũi Tên Neon Rỗng Viền Kép (&gt; &gt; &gt;) tách rời nhau hoàn toàn
+    ///   (od_hollow_neon_chevron.png + NewHollowChevronOutline), tuyệt đối KHÔNG có đường kẻ thẳng ở giữa và KHÔNG có khung xương cá hai bên!
+    /// - Quanh Bi Mục Tiêu đang ngắm trúng: Hiển thị Vòng Lửa Khóa Mục Tiêu dưới mặt nỉ + Quầng Lửa Vàng-Cam Bốc Cao (Rising Flame Crown)
+    ///   bao quanh viên bi mục tiêu giống hệt 100% ảnh mẫu Phiên Bản 1!
     /// </summary>
     public class SkillOverdriveAimChevrons : MonoBehaviour
     {
         private SkillMatchController ctrl;
         private CameraDirector camDir;
 
-        private const int GateCount = 5;
-        private const int LightningPoints = 18;
+        private const int ChevronCount = 3;
 
-        private LineRenderer outerRailGlowL;
-        private LineRenderer outerRailCoreL;
-        private LineRenderer outerRailGlowR;
-        private LineRenderer outerRailCoreR;
+        private readonly Transform[] chevronRoots = new Transform[ChevronCount];
+        private readonly MeshRenderer[] chevronQuads = new MeshRenderer[ChevronCount];
+        private readonly LineRenderer[] chevronOuterGlows = new LineRenderer[ChevronCount];
+        private readonly LineRenderer[] chevronInnerCores = new LineRenderer[ChevronCount];
 
-        private LineRenderer innerRailGlowL;
-        private LineRenderer innerRailCoreL;
-        private LineRenderer innerRailGlowR;
-        private LineRenderer innerRailCoreR;
-
-        private LineRenderer lightningCyanGlow;
-        private LineRenderer lightningCyanCore;
-        private LineRenderer lightningGoldGlow;
-        private LineRenderer lightningGoldCore;
-
-        private readonly LineRenderer[] gateGlows = new LineRenderer[GateCount];
-        private readonly LineRenderer[] gateCores = new LineRenderer[GateCount];
+        // Cụm Quầng Lửa Bốc Cao quanh Bi Mục Tiêu (Target Ball Rising Flame Crown)
+        private GameObject targetFlameRoot;
+        private Transform targetVortexSpin;
+        private Transform targetFlameCylinderOuter;
+        private Transform targetFlameCylinderInner;
+        private LineRenderer targetBaseGlowRing;
+        private LineRenderer targetBaseCoreRing;
 
         private Color colWhiteHot;
         private Color colGoldCore;
-        private Color colCrimson;
-        private Color colIceCyan;
-        private Color colElectricCyan;
+        private Color colOrangeFire;
 
-        public void Init(SkillMatchController controller, CameraDirector cameraDirector, Color whiteHot, Color goldFlame, Color crimsonPlasma)
+        public void Init(SkillMatchController controller, CameraDirector cameraDirector, Color whiteHot, Color goldFlame, Color orangeFire)
         {
             ctrl = controller;
             camDir = cameraDirector;
             colWhiteHot = whiteHot;
             colGoldCore = goldFlame;
-            colCrimson = crimsonPlasma;
-            colIceCyan = new Color(0.70f, 0.99f, 1.0f, 1f);
-            colElectricCyan = new Color(0.0f, 0.78f, 1.0f, 1f);
+            colOrangeFire = orangeFire;
 
-            // 1. Hai Thanh Ray Điện Từ Ngoài (Lõi Vàng Kim + Glow Đỏ Hồng Ngọc)
-            outerRailGlowL = SkillFx.NewFlatLine("OuterRailGlowL", transform, new Color(colCrimson.r, colCrimson.g, colCrimson.b, 0.85f), 0.0092f, false, 2);
-            outerRailCoreL = SkillFx.NewFlatLine("OuterRailCoreL", transform, colGoldCore, 0.0034f, false, 2);
-            outerRailGlowR = SkillFx.NewFlatLine("OuterRailGlowR", transform, new Color(colCrimson.r, colCrimson.g, colCrimson.b, 0.85f), 0.0092f, false, 2);
-            outerRailCoreR = SkillFx.NewFlatLine("OuterRailCoreR", transform, colGoldCore, 0.0034f, false, 2);
+            Material chevMat = SkillFx.GetOverdriveHollowChevronMaterial();
 
-            // 2. Hai Thanh Ray Băng Điện Trong (Lõi Ice-Cyan + Glow Electric-Cyan)
-            innerRailGlowL = SkillFx.NewFlatLine("InnerRailGlowL", transform, new Color(colElectricCyan.r, colElectricCyan.g, colElectricCyan.b, 0.85f), 0.0068f, false, 2);
-            innerRailCoreL = SkillFx.NewFlatLine("InnerRailCoreL", transform, colIceCyan, 0.0024f, false, 2);
-            innerRailGlowR = SkillFx.NewFlatLine("InnerRailGlowR", transform, new Color(colElectricCyan.r, colElectricCyan.g, colElectricCyan.b, 0.85f), 0.0068f, false, 2);
-            innerRailCoreR = SkillFx.NewFlatLine("InnerRailCoreR", transform, colIceCyan, 0.0024f, false, 2);
-
-            // 3. Hai Dòng Tia Sét Cao Thế Zíc-Zắc dọc lòng nòng pháo
-            lightningCyanGlow = SkillFx.NewFlatLine("LightningCyanGlow", transform, new Color(0f, 0.78f, 1f, 0.82f), 0.0072f, false, LightningPoints);
-            lightningCyanCore = SkillFx.NewFlatLine("LightningCyanCore", transform, colIceCyan, 0.0024f, false, LightningPoints);
-            lightningGoldGlow = SkillFx.NewFlatLine("LightningGoldGlow", transform, new Color(1f, 0.18f, 0.36f, 0.78f), 0.0068f, false, LightningPoints);
-            lightningGoldCore = SkillFx.NewFlatLine("LightningGoldCore", transform, colGoldCore, 0.0022f, false, LightningPoints);
-
-            // 4. Năm Cổng Gia Tốc Góc Cạnh (>>>>>) xen kẽ Vàng-Đỏ và Cyan-Lam
-            for (int i = 0; i < GateCount; i++)
+            // 1. Ba Mũi Tên Neon Rỗng Viền Kép (> > >) rời nhau nằm phẳng trên mặt nỉ
+            for (int i = 0; i < ChevronCount; i++)
             {
-                bool isGold = (i % 2 == 0);
-                Color glowC = isGold ? colCrimson : colElectricCyan;
-                Color coreC = isGold ? colGoldCore : colIceCyan;
-                float halfW = 0.032f;
-                float len = 0.022f;
+                var cRoot = new GameObject("HollowNeonChevron_" + i);
+                cRoot.transform.SetParent(transform, false);
+                chevronRoots[i] = cRoot.transform;
 
-                var glowLr = SkillFx.NewChevron("RailGateGlow_" + i, transform, glowC, halfW, len, 0.0082f);
-                var coreLr = SkillFx.NewChevron("RailGateCore_" + i, transform, coreC, halfW, len, 0.0032f);
-                gateGlows[i] = glowLr;
-                gateCores[i] = coreLr;
+                // Lớp Quad phủ Texture od_hollow_neon_chevron.png (Mũi tên neon rỗng phát sáng mềm mại)
+                var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                quad.name = "HollowChevronQuad_" + i;
+                var col = quad.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                quad.transform.SetParent(cRoot.transform, false);
+                quad.transform.localPosition = new Vector3(0f, 0.0008f, 0f);
+                quad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                quad.transform.localScale = new Vector3(0.088f, 0.084f, 1f);
+                var mr = quad.GetComponent<MeshRenderer>();
+                if (mr != null)
+                {
+                    mr.sharedMaterial = chevMat;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    mr.sortingOrder = 5;
+                }
+                chevronQuads[i] = mr;
+
+                // Viền ống Neon Rỗng Kép (Hollow Polygon 6 đỉnh khép kín) giúp mũi tên rỗng bên trong cực kỳ sắc nét ở mọi góc nghiêng Camera
+                var glowLr = SkillFx.NewHollowChevronOutline("HollowChevronGlow_" + i, cRoot.transform, colOrangeFire, 0.032f, 0.034f, 0.0115f, 0.0052f);
+                glowLr.transform.localPosition = new Vector3(0f, 0.0012f, 0f);
+                glowLr.sortingOrder = 6;
+                chevronOuterGlows[i] = glowLr;
+
+                var coreLr = SkillFx.NewHollowChevronOutline("HollowChevronCore_" + i, cRoot.transform, colWhiteHot, 0.032f, 0.034f, 0.0115f, 0.0022f);
+                coreLr.transform.localPosition = new Vector3(0f, 0.0018f, 0f);
+                coreLr.sortingOrder = 7;
+                chevronInnerCores[i] = coreLr;
             }
-        }
 
-        private static void SetRailSegment(LineRenderer lr, float x0, float z0, float x1, float z1, float y)
-        {
-            if (lr == null) return;
-            lr.SetPosition(0, new Vector3(x0, y, z0));
-            lr.SetPosition(1, new Vector3(x1, y, z1));
+            // 2. Quầng Lửa Vàng-Cam Bốc Cao bao quanh Bi Mục Tiêu khi đang ngắm (Target Ball Rising Flame Crown - Phiên Bản 1)
+            targetFlameRoot = new GameObject("OverdriveTargetBallFlameCrown");
+            targetFlameRoot.transform.SetParent(transform, false);
+
+            var vortexGo = new GameObject("TargetFireVortexSpin");
+            vortexGo.transform.SetParent(targetFlameRoot.transform, false);
+            vortexGo.transform.localPosition = new Vector3(0f, 0.0008f, 0f);
+            targetVortexSpin = vortexGo.transform;
+
+            var tQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            tQuad.name = "TargetFireVortexQuad";
+            var tCol = tQuad.GetComponent<Collider>();
+            if (tCol != null) Destroy(tCol);
+            tQuad.transform.SetParent(targetVortexSpin, false);
+            tQuad.transform.localPosition = Vector3.zero;
+            tQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            tQuad.transform.localScale = new Vector3(0.142f, 0.142f, 1f);
+            var tMr = tQuad.GetComponent<MeshRenderer>();
+            if (tMr != null)
+            {
+                tMr.sharedMaterial = SkillFx.GetOverdriveFireVortexMaterial();
+                tMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                tMr.receiveShadows = false;
+                tMr.sortingOrder = 3;
+            }
+
+            targetBaseGlowRing = SkillFx.NewCircle("TargetFireBaseGlowRing", targetFlameRoot.transform, colOrangeFire, 0.038f, 0.0056f, 44);
+            targetBaseGlowRing.transform.localPosition = new Vector3(0f, 0.0012f, 0f);
+
+            targetBaseCoreRing = SkillFx.NewCircle("TargetFireBaseCoreRing", targetFlameRoot.transform, colWhiteHot, 0.035f, 0.0024f, 44);
+            targetBaseCoreRing.transform.localPosition = new Vector3(0f, 0.0018f, 0f);
+
+            // Hai lớp Vách Lửa Hình Trụ Bốc Cao (Rising Flame Shroud Cylinder) ôm quanh viên bi mục tiêu
+            Color deepRedFlame = new Color(0.95f, 0.22f, 0.02f, 1f);
+            var cylOuter = SkillFx.BuildVolumetricOpenCylinder(
+                "TargetRisingFlameOuter", targetFlameRoot.transform,
+                0.034f, 0.044f, 0.056f,
+                colGoldCore, colOrangeFire, deepRedFlame,
+                0.78f, 0.44f, 0.0f, 36, 10, 6);
+            cylOuter.transform.localPosition = new Vector3(0f, 0.001f, 0f);
+            targetFlameCylinderOuter = cylOuter.transform;
+
+            var cylInner = SkillFx.BuildVolumetricOpenCylinder(
+                "TargetRisingFlameInner", targetFlameRoot.transform,
+                0.030f, 0.036f, 0.045f,
+                colWhiteHot, colGoldCore, colOrangeFire,
+                0.85f, 0.48f, 0.0f, 32, 8, 7);
+            cylInner.transform.localPosition = new Vector3(0f, 0.001f, 0f);
+            targetFlameCylinderInner = cylInner.transform;
         }
 
         private void LateUpdate()
@@ -3269,69 +3801,76 @@ namespace Game.Billiards.Skills
             }
 
             float hitDist = UI.AimGuide.OverdriveHitDistance;
-            float zEnd = Mathf.Clamp(hitDist - 0.032f, 0.035f, 0.95f);
-            float zStart = Mathf.Min(0.064f, zEnd * 0.45f);
-            float barrelLen = Mathf.Max(0.015f, zEnd - zStart);
+            BallController targetBall = UI.AimGuide.OverdriveTargetBall;
 
-            // 1. Cập nhật vị trí 2 Thanh Ray Ngoài & 2 Thanh Ray Trong
-            float outerW0 = 0.038f;
-            float outerW1 = 0.033f;
-            float innerW0 = 0.026f;
-            float innerW1 = 0.022f;
+            // 1. Phân bố 3 Mũi Tên Neon Rỗng (> > >) tách rời nhau trên đoạn đường giữa Bi Cái và Bi Mục Tiêu
+            float zStart = Mathf.Min(0.088f, hitDist * 0.30f);
+            float zEnd = Mathf.Max(zStart + 0.04f, hitDist - 0.078f);
+            float spanLen = Mathf.Max(0.02f, zEnd - zStart);
 
-            SetRailSegment(outerRailGlowL, -outerW0, zStart, -outerW1, zEnd, 0.0005f);
-            SetRailSegment(outerRailCoreL, -outerW0, zStart, -outerW1, zEnd, 0.0012f);
-            SetRailSegment(outerRailGlowR,  outerW0, zStart,  outerW1, zEnd, 0.0005f);
-            SetRailSegment(outerRailCoreR,  outerW0, zStart,  outerW1, zEnd, 0.0012f);
+            // Thu nhỏ nhẹ kích thước mũi tên nếu bi cái đứng quá sát bi mục tiêu để 3 mũi tên luôn tách rời rõ ràng
+            float compactScale = Mathf.Clamp(spanLen / 0.24f, 0.52f, 1.0f);
+            float tWave = Time.time * 6.5f;
 
-            SetRailSegment(innerRailGlowL, -innerW0, zStart + 0.006f, -innerW1, zEnd - 0.004f, 0.0008f);
-            SetRailSegment(innerRailCoreL, -innerW0, zStart + 0.006f, -innerW1, zEnd - 0.004f, 0.0015f);
-            SetRailSegment(innerRailGlowR,  innerW0, zStart + 0.006f,  innerW1, zEnd - 0.004f, 0.0008f);
-            SetRailSegment(innerRailCoreR,  innerW0, zStart + 0.006f,  innerW1, zEnd - 0.004f, 0.0015f);
-
-            // 2. Cập nhật 2 Dòng Tia Sét Cao Thế Zíc-Zắc nhảy múa giữa 2 thanh ray
-            float tFast = Time.time * 22f;
-            for (int i = 0; i < LightningPoints; i++)
+            for (int i = 0; i < ChevronCount; i++)
             {
-                float u = i / (float)(LightningPoints - 1);
-                float z = Mathf.Lerp(zStart + 0.004f, zEnd - 0.004f, u);
-                float env = Mathf.Sin(u * Mathf.PI);
+                var cRoot = chevronRoots[i];
+                if (cRoot == null) continue;
 
-                float zig1 = (Mathf.Sin(u * 28f - tFast) * 0.65f + Mathf.Cos(u * 61f + tFast * 1.35f) * 0.35f) * 0.022f * env;
-                float zig2 = (Mathf.Cos(u * 24f - tFast * 0.9f) * 0.60f + Mathf.Sin(u * 53f - tFast * 1.45f) * 0.40f) * 0.020f * env;
+                // Vị trí chuẩn của 3 mũi tên (20%, 50%, 80% quãng đường ngắm) + nhịp trượt nhẹ về phía bi mục tiêu
+                float baseU = (i + 0.5f) / ChevronCount;
+                float wave = 0.5f + 0.5f * Mathf.Sin(tWave - i * 1.15f);
+                float glideOffset = Mathf.Repeat(Time.time * 0.55f, 1f) * 0.08f - 0.04f;
+                float u = Mathf.Clamp(baseU + glideOffset, 0.12f, 0.88f);
+                float zPos = zStart + u * spanLen;
 
-                if (lightningCyanGlow != null) lightningCyanGlow.SetPosition(i, new Vector3(zig1, 0.0010f, z));
-                if (lightningCyanCore != null) lightningCyanCore.SetPosition(i, new Vector3(zig1, 0.0018f, z));
-                if (lightningGoldGlow != null) lightningGoldGlow.SetPosition(i, new Vector3(zig2, 0.0009f, z));
-                if (lightningGoldCore != null) lightningGoldCore.SetPosition(i, new Vector3(zig2, 0.0017f, z));
-            }
+                cRoot.localPosition = new Vector3(0f, 0f, zPos);
+                float pulseScale = compactScale * Mathf.Lerp(0.94f, 1.08f, wave);
+                cRoot.localScale = new Vector3(pulseScale, 1f, pulseScale);
 
-            // 3. Cập nhật 5 Cổng Gia Tốc Góc Cạnh (>>>>>) dọc theo nòng pháo
-            float tWave = Time.time * 8.5f;
-            for (int i = 0; i < GateCount; i++)
-            {
-                float baseU = (i + 0.5f) / GateCount;
-                float wave = 0.5f + 0.5f * Mathf.Sin(tWave - i * 1.05f);
-                float zGate = zStart + Mathf.Clamp01(baseU + (wave - 0.5f) * 0.04f) * barrelLen;
-
-                bool isGold = (i % 2 == 0);
-                var glowLr = gateGlows[i];
-                var coreLr = gateCores[i];
+                var glowLr = chevronOuterGlows[i];
+                var coreLr = chevronInnerCores[i];
                 if (glowLr != null)
                 {
-                    Color gc = isGold ? colCrimson : colElectricCyan;
-                    gc.a = Mathf.Lerp(0.48f, 0.95f, wave);
+                    Color gc = Color.Lerp(colOrangeFire, colGoldCore, wave * 0.45f);
+                    gc.a = Mathf.Lerp(0.68f, 0.98f, wave);
                     glowLr.startColor = gc;
                     glowLr.endColor = gc;
-                    glowLr.transform.localPosition = new Vector3(0f, 0.0009f, zGate);
                 }
                 if (coreLr != null)
                 {
-                    Color cc = isGold ? Color.Lerp(colGoldCore, colWhiteHot, wave * 0.55f) : Color.Lerp(colIceCyan, colWhiteHot, wave * 0.55f);
-                    cc.a = Mathf.Lerp(0.65f, 1.0f, wave);
+                    Color cc = Color.Lerp(colGoldCore, colWhiteHot, 0.55f + 0.45f * wave);
+                    cc.a = Mathf.Lerp(0.82f, 1.0f, wave);
                     coreLr.startColor = cc;
                     coreLr.endColor = cc;
-                    coreLr.transform.localPosition = new Vector3(0f, 0.0019f, zGate);
+                }
+            }
+
+            // 2. Cập nhật Quầng Lửa Bốc Cao quanh Bi Mục Tiêu (hoặc tại Ghost Ball nếu ngắm vào băng)
+            if (targetFlameRoot != null)
+            {
+                Vector3 worldTargetPos = (targetBall != null)
+                    ? targetBall.transform.position
+                    : UI.AimGuide.OverdriveGhostPos;
+
+                Vector3 localTarget = transform.InverseTransformPoint(worldTargetPos);
+                localTarget.y = 0f;
+                targetFlameRoot.transform.localPosition = localTarget;
+                targetFlameRoot.transform.rotation = Quaternion.identity;
+
+                float dt = Time.deltaTime;
+                if (targetVortexSpin != null) targetVortexSpin.Rotate(0f, -185f * dt, 0f, Space.Self);
+                if (targetFlameCylinderOuter != null)
+                {
+                    targetFlameCylinderOuter.Rotate(0f, -140f * dt, 0f, Space.Self);
+                    float hPulse = 1.0f + 0.12f * Mathf.Sin(Time.time * 11f);
+                    targetFlameCylinderOuter.localScale = new Vector3(1f, hPulse, 1f);
+                }
+                if (targetFlameCylinderInner != null)
+                {
+                    targetFlameCylinderInner.Rotate(0f, 210f * dt, 0f, Space.Self);
+                    float hPulse2 = 1.0f + 0.14f * Mathf.Cos(Time.time * 14f);
+                    targetFlameCylinderInner.localScale = new Vector3(1f, hPulse2, 1f);
                 }
             }
         }
@@ -3373,10 +3912,10 @@ namespace Game.Billiards.Skills
         public void Init(Vector3 shotDir, float clothY, float ballRadius)
         {
             Color whiteHot = new Color(1.0f, 0.99f, 0.92f, 1f);
-            Color goldSpark = new Color(1.0f, 0.86f, 0.30f, 1f);
-            Color crimsonGlow = new Color(1.0f, 0.16f, 0.34f, 1f);
-            Color iceCyan = new Color(0.68f, 0.99f, 1.0f, 1f);
-            Color electricCyan = new Color(0.0f, 0.78f, 1.0f, 1f);
+            Color goldSpark = new Color(1.0f, 0.86f, 0.28f, 1f);
+            Color crimsonGlow = new Color(1.0f, 0.45f, 0.05f, 1f);
+            Color iceCyan = new Color(1.0f, 0.94f, 0.65f, 1f);
+            Color electricCyan = new Color(0.95f, 0.28f, 0.02f, 1f);
 
             // 1. Tâm Nổ Ánh Chớp 3 Tầng (od_contact_flash.png) tại khe chạm giữa Đầu Cơ và Bi Cái
             var flatQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -3657,12 +4196,12 @@ namespace Game.Billiards.Skills
         private void SetupVisuals()
         {
             Color whiteHot = new Color(1.0f, 0.99f, 0.92f, 1f);
-            Color goldCore = new Color(1.0f, 0.88f, 0.34f, 1f);
-            Color crimsonPlasma = new Color(1.0f, 0.16f, 0.34f, 1f);
-            Color iceCyan = new Color(0.68f, 0.99f, 1.0f, 1f);
-            Color electricCyan = new Color(0.0f, 0.78f, 1.0f, 1f);
+            Color goldCore = new Color(1.0f, 0.86f, 0.28f, 1f);
+            Color crimsonPlasma = new Color(1.0f, 0.46f, 0.05f, 1f);
+            Color iceCyan = new Color(1.0f, 0.94f, 0.62f, 1f);
+            Color electricCyan = new Color(0.95f, 0.26f, 0.02f, 1f);
 
-            // 1. Đuôi Lửa Đỏ Hồng Ngọc + Vàng Kim bám theo tâm bi mục tiêu
+            // 1. Đuôi Sao Chổi Lửa Cam-Vàng bám theo tâm bi mục tiêu (Phiên Bản 1)
             var outerGo = new GameObject("SupersonicTargetOuterTrail");
             outerGo.transform.SetParent(transform, false);
             outerTrail = outerGo.AddComponent<TrailRenderer>();
@@ -3685,28 +4224,28 @@ namespace Game.Billiards.Skills
             coreTrail.endColor = new Color(1f, 0.86f, 0.30f, 0f);
             coreTrail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            // 2. Cụm Hào Quang Lục Giác Sét-Lửa dưới chân bi mục tiêu + Dòng Sét Cyan Zíc-Zắc (không bị lộn nhào theo vòng lăn của bi)
-            followerRoot = new GameObject("SupersonicTargetRailgunFollower");
+            // 2. Vòng Lốc Xoáy Lửa Vàng-Cam (od_fire_vortex_aura.png) xoay dưới chân bi mục tiêu
+            followerRoot = new GameObject("SupersonicTargetFireVortexFollower");
             followerRoot.transform.position = transform.position;
             followerRoot.transform.rotation = Quaternion.identity;
 
-            var pivotGo = new GameObject("TargetRailgunHaloPivot");
+            var pivotGo = new GameObject("TargetFireVortexHaloPivot");
             pivotGo.transform.SetParent(followerRoot.transform, false);
             pivotGo.transform.localPosition = new Vector3(0f, -0.0245f, 0f);
             haloPivot = pivotGo.transform;
 
             var haloQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            haloQuad.name = "TargetRailgunHaloQuad";
+            haloQuad.name = "TargetFireVortexHaloQuad";
             haloQuad.transform.SetParent(haloPivot, false);
             haloQuad.transform.localPosition = Vector3.zero;
             haloQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            haloQuad.transform.localScale = new Vector3(0.122f, 0.122f, 1f);
+            haloQuad.transform.localScale = new Vector3(0.132f, 0.132f, 1f);
             var col = haloQuad.GetComponent<Collider>();
             if (col != null) Destroy(col);
             var mr = haloQuad.GetComponent<MeshRenderer>();
             if (mr != null)
             {
-                mr.sharedMaterial = SkillFx.GetOverdriveRailgunHaloMaterial();
+                mr.sharedMaterial = SkillFx.GetOverdriveFireVortexMaterial();
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = false;
                 mr.sortingOrder = 2;
@@ -3837,94 +4376,334 @@ namespace Game.Billiards.Skills
         }
     }
 
-    /// <summary>Vệt sáng ngắn trên các viên bi bị Xung Kích Nổ Khuôn hất văng.</summary>
+    /// <summary>Co giãn nhịp thở mượt mà (Pulse Scale) cho khung ngàm khóa góc hoặc biểu tượng 3D.</summary>
+    public class SkillPulseScale : MonoBehaviour
+    {
+        public float amplitude = 0.06f;
+        public float frequency = 4.0f;
+        private Vector3 baseScale = Vector3.one;
+
+        private void Awake()
+        {
+            baseScale = transform.localScale;
+        }
+
+        private void Update()
+        {
+            float s = 1f + Mathf.Sin(Time.time * frequency) * amplitude;
+            transform.localScale = baseScale * s;
+        }
+    }
+
+    /// <summary>Xoay con quay hồi chuyển 3 trục (Gyroscopic 3D Orbit Spin) cho vành đai Plasma quanh bi cái.</summary>
+    public class SkillOrbitTiltSpin : MonoBehaviour
+    {
+        public Vector3 eulerVelocity = new Vector3(45f, 180f, 30f);
+        private void Update()
+        {
+            transform.Rotate(eulerVelocity * Time.deltaTime, Space.Self);
+        }
+    }
+
+    /// <summary>6 Tia Hồ Quang Điện Ion Xanh-Trắng &amp; Cam Chiến Thuật nhảy múa trên mặt cầu bi cái.</summary>
+    public class SkillCueIonSurfaceArcs : MonoBehaviour
+    {
+        private readonly LineRenderer[] arcs = new LineRenderer[6];
+        private const int Pts = 7;
+        private const float BallR = 0.0315f;
+
+        private void Awake()
+        {
+            Color ionCyan = new Color(0.15f, 0.92f, 1.0f, 0.92f);
+            Color whiteSpark = new Color(0.95f, 0.99f, 1.0f, 0.96f);
+            Color hazardOrange = new Color(1.0f, 0.52f, 0.08f, 0.90f);
+
+            for (int i = 0; i < arcs.Length; i++)
+            {
+                Color c = (i % 3 == 0) ? whiteSpark : (i % 3 == 1 ? ionCyan : hazardOrange);
+                var lr = SkillFx.NewLine("CueIonArc_" + i, transform, c, 0.0022f, false, Pts);
+                lr.alignment = LineAlignment.View;
+                lr.startWidth = 0.0026f;
+                lr.endWidth = 0.0012f;
+                arcs[i] = lr;
+            }
+        }
+
+        private void Update()
+        {
+            float t = Time.time;
+            for (int i = 0; i < arcs.Length; i++)
+            {
+                var lr = arcs[i];
+                if (lr == null) continue;
+                float a0 = i * (Mathf.PI * 2f / arcs.Length) + t * 2.6f;
+                float a1 = a0 + 0.95f + 0.35f * Mathf.Sin(t * 7.5f + i * 2.1f);
+                float el0 = -0.35f + 0.45f * Mathf.Sin(t * 5.2f + i * 1.7f);
+                float el1 = 0.45f + 0.42f * Mathf.Cos(t * 6.4f + i * 2.3f);
+
+                Vector3 v0 = new Vector3(Mathf.Cos(el0) * Mathf.Cos(a0), Mathf.Sin(el0), Mathf.Cos(el0) * Mathf.Sin(a0));
+                Vector3 v1 = new Vector3(Mathf.Cos(el1) * Mathf.Cos(a1), Mathf.Sin(el1), Mathf.Cos(el1) * Mathf.Sin(a1));
+
+                for (int p = 0; p < Pts; p++)
+                {
+                    float s = p / (float)(Pts - 1);
+                    Vector3 dir = Vector3.Slerp(v0, v1, s).normalized;
+                    float jitterR = BallR + ((p > 0 && p < Pts - 1)
+                        ? Mathf.Sin(t * 62f + i * 4.3f + p * 5.7f) * 0.0042f
+                        : 0f);
+                    lr.SetPosition(p, dir * jitterR);
+                }
+            }
+        }
+    }
+
+    /// <summary>Vệt lửa Plasma Kép (Ion Cyan + Cam Chiến Thuật + Lõi Trắng) trên các viên bi bị Xung Kích Nổ Khuôn hất văng.</summary>
     public class SkillBlastedBallTrail : MonoBehaviour
     {
         private float elapsed;
-        private GameObject trailGo;
+        private GameObject trailRoot;
 
-        public static void Attach(Transform ballTransform, Color trailColor)
+        public static void Attach(Transform ballTransform, Color primaryColor)
         {
             if (ballTransform == null) return;
             var existing = ballTransform.GetComponent<SkillBlastedBallTrail>();
             if (existing != null) Destroy(existing);
 
             var comp = ballTransform.gameObject.AddComponent<SkillBlastedBallTrail>();
-            comp.trailGo = new GameObject("NovaBlastBallTrail");
-            comp.trailGo.transform.SetParent(ballTransform, false);
-            var tr = comp.trailGo.AddComponent<TrailRenderer>();
-            tr.sharedMaterial = SkillFx.UnlitMaterial(trailColor, 2.0f);
-            tr.time = 0.28f;
-            tr.startWidth = 0.032f;
-            tr.endWidth = 0f;
-            tr.startColor = trailColor;
-            tr.endColor = new Color(trailColor.r, trailColor.g, trailColor.b, 0f);
-            tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            comp.trailRoot = new GameObject("NovaBlastBallTrailRoot");
+            comp.trailRoot.transform.SetParent(ballTransform, false);
+
+            Color ionCyan = new Color(0.0f, 0.86f, 1.0f, 0.92f);
+            Color hazardOrange = new Color(1.0f, 0.45f, 0.02f, 0.95f);
+            Color whiteCore = new Color(0.96f, 0.99f, 1.0f, 0.98f);
+
+            // Lớp 1: Hào quang Plasma ngoài (Ion Cyan hoặc Cam tùy vai trò bi)
+            var outerGo = new GameObject("OuterPlasmaTrail");
+            outerGo.transform.SetParent(comp.trailRoot.transform, false);
+            var trOuter = outerGo.AddComponent<TrailRenderer>();
+            trOuter.sharedMaterial = SkillFx.UnlitMaterial(primaryColor, 2.3f);
+            trOuter.time = 0.42f;
+            trOuter.startWidth = 0.046f;
+            trOuter.endWidth = 0f;
+            trOuter.startColor = primaryColor;
+            trOuter.endColor = new Color(ionCyan.r, ionCyan.g, ionCyan.b, 0f);
+            trOuter.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            // Lớp 2: Vệt lửa Cam Chiến Thuật đan xen
+            var midGo = new GameObject("MidOrangeTrail");
+            midGo.transform.SetParent(comp.trailRoot.transform, false);
+            var trMid = midGo.AddComponent<TrailRenderer>();
+            trMid.sharedMaterial = SkillFx.UnlitMaterial(hazardOrange, 2.5f);
+            trMid.time = 0.30f;
+            trMid.startWidth = 0.025f;
+            trMid.endWidth = 0f;
+            trMid.startColor = hazardOrange;
+            trMid.endColor = new Color(1f, 0.25f, 0f, 0f);
+            trMid.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            // Lớp 3: Lõi laser Bạch Kim sắc nét ở giữa
+            var coreGo = new GameObject("InnerWhiteCoreTrail");
+            coreGo.transform.SetParent(comp.trailRoot.transform, false);
+            var trCore = coreGo.AddComponent<TrailRenderer>();
+            trCore.sharedMaterial = SkillFx.UnlitMaterial(whiteCore, 2.8f);
+            trCore.time = 0.22f;
+            trCore.startWidth = 0.011f;
+            trCore.endWidth = 0f;
+            trCore.startColor = whiteCore;
+            trCore.endColor = new Color(0.5f, 0.95f, 1f, 0f);
+            trCore.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         private void Update()
         {
             elapsed += Time.deltaTime;
-            if (elapsed >= 0.85f)
+            if (elapsed >= 0.95f)
             {
-                if (trailGo != null) Destroy(trailGo);
+                if (trailRoot != null) Destroy(trailRoot);
                 Destroy(this);
             }
         }
 
         private void OnDestroy()
         {
-            if (trailGo != null) Destroy(trailGo);
+            if (trailRoot != null) Destroy(trailRoot);
         }
     }
 
     /// <summary>
-    /// Vụ Nổ Từ Trường 3D (Shockwave Nova EMP Blast bán kính 38cm):
-    /// - Vòm Nổ Xung Kích 3D (NovaBlastDome)
-    /// - 3 vòng sóng chấn động đồng tâm
-    /// - 10 tia sét hồ quang EMP phóng tỏa tròn 360° ra rìa vùng nổ
+    /// Vụ Nổ Pháo Ion Quỹ Đạo 3D (Sci-Fi Orbital Ion Dome Detonation bán kính 38cm — khớp 100% Hình 3):
+    /// 1. Cột Laser Quỹ Đạo (Vertical Orbital Ion Sky-Beam) giáng thẳng từ bầu trời + 2 Vòng Xoắn Ốc Cam Chiến Thuật (Helical Plasma Coils).
+    /// 2. Vòm Nổ Tổ Ong Lục Giác 3D (Geodesic Hexagonal Shockwave Dome) nở rộng tới R = 0.38m với dải màu Xanh Ion -> Cam Nóng Đỏ.
+    /// 3. Sóng Xung Kích Đồng Tâm &amp; Đĩa Khóa Mục Tiêu 38cm bùng sáng trên mặt nỉ.
+    /// 4. 12 Tia Sét Cao Thế EMP 360° + Các Tia Phóng Năng Lượng Trực Tiếp (Direct Kinetic Ion Beams) găm thẳng vào từng viên bi bị hất văng.
     /// </summary>
     public class SkillNovaEmpBurst : MonoBehaviour
     {
         private float maxRadius = 0.38f;
-        private float duration = 0.68f;
+        private float duration = 0.82f;
         private float elapsed;
+
         private Transform domeTrans;
+        private MeshRenderer domeMeshRenderer;
+        private MaterialPropertyBlock domeProps;
+        private Transform scanRingUpper;
+        private Transform scanRingLower;
+
+        private Transform shockwaveQuadTrans;
+        private MeshRenderer shockwaveQuadMr;
+        private MaterialPropertyBlock shockwaveQuadProps;
+
+        private Transform reticleQuadTrans;
+        private MeshRenderer reticleQuadMr;
+        private MaterialPropertyBlock reticleQuadProps;
+
+        private LineRenderer skyBeamOuter;
+        private LineRenderer skyBeamMid;
+        private LineRenderer skyBeamCore;
+        private LineRenderer skyHelixA;
+        private LineRenderer skyHelixB;
+        private LineRenderer skyApertureRing;
+        private const int HelixPts = 36;
+        private const float SkyBeamHeight = 0.92f;
+
         private LineRenderer ringOuter;
         private LineRenderer ringMid;
         private LineRenderer ringInner;
         private LineRenderer coreStar;
-        private readonly LineRenderer[] empArcs = new LineRenderer[10];
-        private const int ArcPts = 9;
+        private readonly LineRenderer[] empArcs = new LineRenderer[12];
+        private readonly List<LineRenderer> directTargetBeams = new List<LineRenderer>(8);
+        private readonly List<Vector3> targetLocalOffsets = new List<Vector3>(8);
+        private const int ArcPts = 10;
 
-        public void Init(float blastRadius)
+        public void Init(float blastRadius, List<Vector3> blastedWorldPositions = null)
         {
             maxRadius = Mathf.Max(0.25f, blastRadius);
-            Color amberBright = new Color(1.0f, 0.74f, 0.16f, 1f);
-            Color orangeHot = new Color(1.0f, 0.45f, 0.08f, 1f);
-            Color cyanEmp = new Color(0.24f, 0.95f, 1.0f, 1f);
-            Color whiteCore = new Color(1.0f, 0.97f, 0.86f, 1f);
+            Color ionCyan = new Color(0.00f, 0.86f, 1.00f, 1f);
+            Color hazardOrange = new Color(1.00f, 0.42f, 0.00f, 1f);
+            Color amberBright = new Color(1.00f, 0.76f, 0.18f, 1f);
+            Color whiteCore = new Color(0.96f, 0.99f, 1.00f, 1f);
 
-            // 1. Vòm Nổ Xung Kích 3D
-            var dome = SkillFx.BuildAegisDomeWireframe("NovaEmpDome3D", transform, amberBright, cyanEmp, 1f);
-            domeTrans = dome.transform;
-            domeTrans.localScale = Vector3.one * 0.04f;
+            // =========================================================================
+            // 1. CỘT LASER QUỸ ĐẠO GIÁNG TỪ BẦU TRỜI (VERTICAL ORBITAL ION SKY-BEAM + DUAL HELIX)
+            // =========================================================================
+            skyBeamOuter = SkillFx.NewLine("OrbitalSkyBeamOuter", transform, new Color(0f, 0.85f, 1f, 0.42f), 0.105f, false, 2);
+            skyBeamOuter.alignment = LineAlignment.View;
+            skyBeamOuter.SetPosition(0, new Vector3(0f, 0f, 0f));
+            skyBeamOuter.SetPosition(1, new Vector3(0f, SkyBeamHeight, 0f));
 
-            // 2. Ba vòng sóng đồng tâm + Chớp sao 12 cánh ở tâm
-            ringOuter = SkillFx.NewCircle("BlastRingOuter", transform, cyanEmp, 1f, 0.0085f, 64);
-            ringMid = SkillFx.NewCircle("BlastRingMid", transform, amberBright, 1f, 0.007f, 56);
-            ringInner = SkillFx.NewPolygon("BlastPolyInner", transform, orangeHot, 1f, 0.0055f, 12, 15f);
-            coreStar = SkillFx.NewStarBurst("CoreEmpStar", transform, whiteCore, 0.12f, 0.042f, 12, 0.005f);
+            skyBeamMid = SkillFx.NewLine("OrbitalSkyBeamMid", transform, new Color(0.32f, 0.95f, 1f, 0.82f), 0.048f, false, 2);
+            skyBeamMid.alignment = LineAlignment.View;
+            skyBeamMid.SetPosition(0, new Vector3(0f, 0f, 0f));
+            skyBeamMid.SetPosition(1, new Vector3(0f, SkyBeamHeight, 0f));
 
-            // 3. Mười tia sét hồ quang EMP phóng tỏa tròn 360°
+            skyBeamCore = SkillFx.NewLine("OrbitalSkyBeamCore", transform, whiteCore, 0.019f, false, 2);
+            skyBeamCore.alignment = LineAlignment.View;
+            skyBeamCore.SetPosition(0, new Vector3(0f, 0f, 0f));
+            skyBeamCore.SetPosition(1, new Vector3(0f, SkyBeamHeight, 0f));
+
+            skyHelixA = SkillFx.NewLine("OrbitalSkyHelixA", transform, hazardOrange, 0.0075f, false, HelixPts);
+            skyHelixA.alignment = LineAlignment.View;
+            skyHelixB = SkillFx.NewLine("OrbitalSkyHelixB", transform, amberBright, 0.0060f, false, HelixPts);
+            skyHelixB.alignment = LineAlignment.View;
+
+            skyApertureRing = SkillFx.NewCircle("OrbitalSkyAperture", transform, ionCyan, 0.12f, 0.006f, 36);
+            skyApertureRing.transform.localPosition = new Vector3(0f, SkyBeamHeight * 0.92f, 0f);
+
+            // =========================================================================
+            // 2. VÒM NỔ TỔ ONG LỤC GIÁC 3D NỞ RỘNG (GEODESIC HEXAGONAL SHOCKWAVE DOME)
+            // =========================================================================
+            var domeRoot = new GameObject("NovaGeodesicDomeRoot");
+            domeRoot.transform.SetParent(transform, false);
+            domeTrans = domeRoot.transform;
+            domeTrans.localScale = Vector3.one * 0.05f;
+
+            var domeMeshGo = SkillFx.BuildSciFiGeodesicDomeMesh(
+                "NovaGeodesicHexMesh", domeTrans, 1f, 0.58f, 28, 10, true);
+            domeMeshRenderer = domeMeshGo.GetComponent<MeshRenderer>();
+            if (domeMeshRenderer != null) domeMeshRenderer.sortingOrder = 5;
+
+            SkillFx.BuildSciFiGeodesicWireframeOverlay(
+                "NovaGeodesicWireframe", domeTrans, 1.004f, 0.58f,
+                ionCyan, hazardOrange, whiteCore);
+
+            var srUp = SkillFx.NewCircle("DomeShockScanUpper", domeTrans, whiteCore, 0.72f, 0.0055f, 48);
+            scanRingUpper = srUp.transform;
+            var srLow = SkillFx.NewCircle("DomeShockScanLower", domeTrans, hazardOrange, 0.92f, 0.0065f, 48);
+            scanRingLower = srLow.transform;
+
+            // =========================================================================
+            // 3. ĐĨA SÓNG XUNG KÍCH ĐỒNG TÂM & VÒNG KHÓA QUỸ ĐẠO TRÊN MẶT NỈ
+            // =========================================================================
+            var swQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            swQuad.name = "NovaFeltShockwaveQuad";
+            var swCol = swQuad.GetComponent<Collider>();
+            if (swCol != null) Destroy(swCol);
+            swQuad.transform.SetParent(transform, false);
+            swQuad.transform.localPosition = new Vector3(0f, 0.0005f, 0f);
+            swQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            shockwaveQuadTrans = swQuad.transform;
+            shockwaveQuadMr = swQuad.GetComponent<MeshRenderer>();
+            if (shockwaveQuadMr != null)
+            {
+                shockwaveQuadMr.sharedMaterial = SkillFx.GetSciFiShockwaveRingsMaterial();
+                shockwaveQuadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                shockwaveQuadMr.receiveShadows = false;
+                shockwaveQuadMr.sortingOrder = 2;
+            }
+
+            var retQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            retQuad.name = "NovaFeltReticleFlashQuad";
+            var retCol = retQuad.GetComponent<Collider>();
+            if (retCol != null) Destroy(retCol);
+            retQuad.transform.SetParent(transform, false);
+            retQuad.transform.localPosition = new Vector3(0f, 0.0002f, 0f);
+            retQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            float reticleDiam = (maxRadius / 0.82f) * 2f;
+            retQuad.transform.localScale = new Vector3(reticleDiam, reticleDiam, 1f);
+            reticleQuadTrans = retQuad.transform;
+            reticleQuadMr = retQuad.GetComponent<MeshRenderer>();
+            if (reticleQuadMr != null)
+            {
+                reticleQuadMr.sharedMaterial = SkillFx.GetSciFiOrbitalReticleMaterial();
+                reticleQuadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                reticleQuadMr.receiveShadows = false;
+                reticleQuadMr.sortingOrder = 1;
+            }
+
+            ringOuter = SkillFx.NewCircle("BlastRingOuter", transform, ionCyan, 1f, 0.0095f, 64);
+            ringMid = SkillFx.NewCircle("BlastRingMid", transform, hazardOrange, 1f, 0.0075f, 56);
+            ringInner = SkillFx.NewPolygon("BlastPolyInner", transform, amberBright, 1f, 0.0055f, 12, 15f);
+            coreStar = SkillFx.NewStarBurst("CoreEmpStar", transform, whiteCore, 0.15f, 0.048f, 12, 0.0055f);
+
+            // =========================================================================
+            // 4. 12 TIA SÉT CAO THẾ EMP 360° & TIA XUNG LỰC TRỰC TIẾP TỚI CÁC BI BỊ HẤT VĂNG
+            // =========================================================================
             for (int i = 0; i < empArcs.Length; i++)
             {
-                Color arcCol = (i % 2 == 0) ? cyanEmp : amberBright;
-                var lr = SkillFx.NewLine("EmpLightning_" + i, transform, arcCol, 0.005f, false, ArcPts);
+                Color arcCol = (i % 3 == 0) ? whiteCore : (i % 2 == 0 ? ionCyan : hazardOrange);
+                var lr = SkillFx.NewLine("EmpLightning_" + i, transform, arcCol, 0.0055f, false, ArcPts);
                 lr.alignment = LineAlignment.View;
-                lr.startWidth = 0.0065f;
-                lr.endWidth = 0.002f;
+                lr.startWidth = 0.0072f;
+                lr.endWidth = 0.0022f;
                 empArcs[i] = lr;
+            }
+
+            if (blastedWorldPositions != null)
+            {
+                Vector3 origin = transform.position;
+                for (int i = 0; i < blastedWorldPositions.Count; i++)
+                {
+                    Vector3 rel = blastedWorldPositions[i] - origin;
+                    rel.y = 0.024f;
+                    if (rel.sqrMagnitude < 0.0001f) continue;
+                    targetLocalOffsets.Add(rel);
+
+                    var beamLr = SkillFx.NewLine("DirectKineticIonBeam_" + i, transform, amberBright, 0.0085f, false, ArcPts);
+                    beamLr.alignment = LineAlignment.View;
+                    beamLr.startWidth = 0.010f;
+                    beamLr.endWidth = 0.004f;
+                    directTargetBeams.Add(beamLr);
+                }
             }
         }
 
@@ -3932,46 +4711,124 @@ namespace Game.Billiards.Skills
         {
             elapsed += Time.deltaTime;
             float t = Mathf.Clamp01(elapsed / duration);
-            float easeOut = 1f - Mathf.Pow(1f - t, 3f);
-            float rNow = Mathf.Lerp(0.04f, maxRadius, easeOut);
-            float fade = Mathf.Clamp01(1f - Mathf.Pow(t, 1.6f));
+            float easeOut = 1f - Mathf.Pow(1f - t, 3.2f);
+            float rNow = Mathf.Lerp(0.05f, maxRadius, easeOut);
+            float fade = Mathf.Clamp01(1f - Mathf.Pow(t, 1.55f));
+            float beamFade = Mathf.Clamp01(1f - Mathf.Pow(t / 0.72f, 1.35f));
 
+            // 1. Cập nhật Cột Laser Quỹ Đạo & 2 Vòng Xoắn Ốc Cam Chiến Thuật
+            if (skyBeamOuter != null)
+            {
+                float wMul = Mathf.Lerp(1.35f, 0.25f, t);
+                skyBeamOuter.startWidth = 0.115f * wMul;
+                skyBeamOuter.endWidth = 0.085f * wMul;
+                SetLineAlpha(skyBeamOuter, 0.46f * beamFade);
+            }
+            if (skyBeamMid != null)
+            {
+                float wMul = Mathf.Lerp(1.25f, 0.30f, t);
+                skyBeamMid.startWidth = 0.052f * wMul;
+                skyBeamMid.endWidth = 0.038f * wMul;
+                SetLineAlpha(skyBeamMid, 0.85f * beamFade);
+            }
+            if (skyBeamCore != null)
+            {
+                float wMul = Mathf.Lerp(1.20f, 0.18f, t);
+                skyBeamCore.startWidth = 0.022f * wMul;
+                skyBeamCore.endWidth = 0.015f * wMul;
+                SetLineAlpha(skyBeamCore, beamFade);
+            }
+            if (skyApertureRing != null)
+            {
+                skyApertureRing.transform.Rotate(0f, 0f, 220f * Time.deltaTime, Space.Self);
+                SetLineAlpha(skyApertureRing, 0.88f * beamFade);
+            }
+
+            UpdateSkyHelix(skyHelixA, 0f, beamFade, rNow);
+            UpdateSkyHelix(skyHelixB, Mathf.PI, beamFade, rNow);
+
+            // 2. Cập nhật Vòm Nổ Tổ Ong Lục Giác 3D nở rộng tới R = 0.38m
             if (domeTrans != null)
             {
-                domeTrans.localScale = new Vector3(rNow * 0.88f, rNow * 0.56f, rNow * 0.88f);
-                domeTrans.Rotate(0f, 240f * Time.deltaTime, 0f, Space.Self);
+                domeTrans.localScale = new Vector3(rNow, rNow, rNow);
+                domeTrans.Rotate(0f, 145f * Time.deltaTime, 0f, Space.Self);
+            }
+            if (domeMeshRenderer != null)
+            {
+                if (domeProps == null) domeProps = new MaterialPropertyBlock();
+                domeMeshRenderer.GetPropertyBlock(domeProps);
+                domeProps.SetColor("_Color", new Color(1f, 1f, 1f, fade * 0.95f));
+                domeMeshRenderer.SetPropertyBlock(domeProps);
+            }
+            if (scanRingUpper != null)
+            {
+                float sweepA = ((elapsed * 2.8f) % 1f);
+                float latA = Mathf.Lerp(0.18f, 0.82f, sweepA) * Mathf.PI * 0.5f;
+                float rLatA = Mathf.Cos(latA);
+                float yLatA = Mathf.Sin(latA) * 0.58f;
+                scanRingUpper.localPosition = new Vector3(0f, yLatA, 0f);
+                scanRingUpper.localScale = new Vector3(rLatA, rLatA, 1f);
+            }
+            if (scanRingLower != null)
+            {
+                float sweepB = ((elapsed * 2.8f + 0.5f) % 1f);
+                float latB = Mathf.Lerp(0.12f, 0.78f, sweepB) * Mathf.PI * 0.5f;
+                float rLatB = Mathf.Cos(latB);
+                float yLatB = Mathf.Sin(latB) * 0.58f;
+                scanRingLower.localPosition = new Vector3(0f, yLatB, 0f);
+                scanRingLower.localScale = new Vector3(rLatB, rLatB, 1f);
+            }
+
+            // 3. Cập nhật Đĩa Sóng Xung Kích Đồng Tâm & Đĩa Khóa Quỹ Đạo 38cm trên mặt nỉ
+            if (shockwaveQuadTrans != null)
+            {
+                float swDiam = rNow * 2.15f;
+                shockwaveQuadTrans.localScale = new Vector3(swDiam, swDiam, 1f);
+                shockwaveQuadTrans.Rotate(0f, 0f, -95f * Time.deltaTime, Space.Self);
+                if (shockwaveQuadMr != null)
+                {
+                    if (shockwaveQuadProps == null) shockwaveQuadProps = new MaterialPropertyBlock();
+                    shockwaveQuadMr.GetPropertyBlock(shockwaveQuadProps);
+                    shockwaveQuadProps.SetColor("_Color", new Color(1f, 1f, 1f, fade * 0.94f));
+                    shockwaveQuadMr.SetPropertyBlock(shockwaveQuadProps);
+                }
+            }
+            if (reticleQuadTrans != null && reticleQuadMr != null)
+            {
+                reticleQuadTrans.Rotate(0f, 0f, 38f * Time.deltaTime, Space.Self);
+                if (reticleQuadProps == null) reticleQuadProps = new MaterialPropertyBlock();
+                reticleQuadMr.GetPropertyBlock(reticleQuadProps);
+                reticleQuadProps.SetColor("_Color", new Color(1f, 1f, 1f, fade * 0.86f));
+                reticleQuadMr.SetPropertyBlock(reticleQuadProps);
             }
 
             UpdateRing(ringOuter, rNow, fade);
             UpdateRing(ringMid, rNow * 0.78f, fade);
-            UpdateRing(ringInner, rNow * 0.54f, fade);
+            UpdateRing(ringInner, rNow * 0.52f, fade);
 
             if (coreStar != null)
             {
-                float starScale = Mathf.Lerp(0.6f, 1.85f, easeOut);
+                float starScale = Mathf.Lerp(0.65f, 2.05f, easeOut);
                 coreStar.transform.localScale = new Vector3(starScale, starScale, 1f);
-                Color sc = coreStar.startColor;
-                sc.a = fade;
-                coreStar.startColor = sc;
-                coreStar.endColor = sc;
+                SetLineAlpha(coreStar, fade);
             }
 
-            // Cập nhật 10 tia sét EMP zíc-zắc tỏa ra bán kính rNow
+            // 4. Cập nhật 12 tia sét EMP zíc-zắc phóng vòm cầu 360° ra bán kính rNow
             for (int i = 0; i < empArcs.Length; i++)
             {
                 var lr = empArcs[i];
                 if (lr == null) continue;
-                float baseAng = (i / (float)empArcs.Length) * Mathf.PI * 2f + elapsed * 1.8f;
+                float baseAng = (i / (float)empArcs.Length) * Mathf.PI * 2f + elapsed * 1.9f;
                 Vector3 dir = new Vector3(Mathf.Cos(baseAng), 0f, Mathf.Sin(baseAng));
                 Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
                 for (int p = 0; p < ArcPts; p++)
                 {
                     float s = p / (float)(ArcPts - 1);
                     Vector3 pt = dir * (s * rNow);
-                    pt.y = 0.004f + Mathf.Sin(s * Mathf.PI) * 0.028f * fade;
+                    pt.y = 0.005f + Mathf.Sin(s * Mathf.PI) * (rNow * 0.42f) * fade;
                     if (p > 0 && p < ArcPts - 1)
                     {
-                        float jitter = Mathf.Sin(Time.time * 55f + i * 3.1f + p * 4.7f) * 0.022f;
+                        float jitter = Mathf.Sin(Time.time * 62f + i * 3.1f + p * 4.7f) * 0.024f;
                         pt += perp * jitter;
                     }
                     lr.SetPosition(p, pt);
@@ -3979,10 +4836,62 @@ namespace Game.Billiards.Skills
                 Color c = lr.startColor;
                 c.a = fade;
                 lr.startColor = c;
-                lr.endColor = new Color(c.r, c.g, c.b, fade * 0.35f);
+                lr.endColor = new Color(c.r, c.g, c.b, fade * 0.40f);
+            }
+
+            // 5. Cập nhật các Tia Xung Lực Trực Tiếp phóng thẳng từ tâm vụ nổ tới các bi bị hất văng
+            for (int i = 0; i < directTargetBeams.Count; i++)
+            {
+                var lr = directTargetBeams[i];
+                if (lr == null) continue;
+                Vector3 targetRel = targetLocalOffsets[i] * Mathf.Lerp(1f, 1.55f, easeOut);
+                Vector3 dir = new Vector3(targetRel.x, 0f, targetRel.z);
+                float len = dir.magnitude;
+                if (len > 0.001f) dir /= len;
+                Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
+                for (int p = 0; p < ArcPts; p++)
+                {
+                    float s = p / (float)(ArcPts - 1);
+                    Vector3 pt = Vector3.Lerp(new Vector3(0f, 0.024f, 0f), targetRel, s);
+                    if (p > 0 && p < ArcPts - 1)
+                    {
+                        float jitter = Mathf.Sin(Time.time * 75f + i * 5.1f + p * 3.9f) * 0.016f;
+                        pt += perp * jitter;
+                        pt.y += Mathf.Cos(Time.time * 68f + p * 4.2f) * 0.010f;
+                    }
+                    lr.SetPosition(p, pt);
+                }
+                SetLineAlpha(lr, fade * 0.95f);
             }
 
             if (t >= 1f) Destroy(gameObject);
+        }
+
+        private void UpdateSkyHelix(LineRenderer helix, float phaseOffset, float alpha, float rNow)
+        {
+            if (helix == null) return;
+            float spin = elapsed * 18f + phaseOffset;
+            float baseSpiralR = Mathf.Lerp(0.032f, Mathf.Min(0.11f, rNow * 0.35f), 0.5f);
+            for (int i = 0; i < HelixPts; i++)
+            {
+                float u = i / (float)(HelixPts - 1);
+                float y = (1f - u) * SkyBeamHeight * 0.92f;
+                float r = Mathf.Lerp(0.022f, baseSpiralR * 1.45f, u);
+                float ang = spin + u * Mathf.PI * 6.5f;
+                helix.SetPosition(i, new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r));
+            }
+            SetLineAlpha(helix, alpha * 0.92f);
+        }
+
+        private static void SetLineAlpha(LineRenderer lr, float alpha)
+        {
+            if (lr == null) return;
+            Color sc = lr.startColor;
+            sc.a = alpha;
+            lr.startColor = sc;
+            Color ec = lr.endColor;
+            ec.a = alpha * 0.65f;
+            lr.endColor = ec;
         }
 
         private static void UpdateRing(LineRenderer lr, float radius, float alpha)
@@ -4127,71 +5036,238 @@ namespace Game.Billiards.Skills
     }
 
     /// <summary>
-    /// Hiệu ứng Khiên Miễn Phạt Hóa Giải Lỗi & Hồi Sinh Bi Cái (Divine Respawn Pillar & Shattering Aegis Shield):
-    /// - Cột Sáng Hồi Sinh (6 tia sáng vàng-trắng-lam cao 24cm giáng xuống bi cái)
-    /// - 8 Mảnh Khiên Lục Giác bung vỡ ra xung quanh hóa giải lỗi phạt
-    /// - Ấn Ngôi Sao Thánh Quang 8 Cánh tỏa sáng dưới mặt bàn
+    /// Hiệu ứng Khiên Chắn Phạt Hóa Giải Lỗi &amp; Hồi Sinh Bi Cái (Skill #12 — Phương Án 1: SACRED AEGIS DOME):
+    /// - Pháp Trận Hào Quang Mặt Trời 8 Cánh (ag_resurrection_sunburst.png - 1024x1024) tỏa sáng rực rỡ dưới chân bi cái.
+    /// - Cột Sáng Hồi Sinh Thánh Quang 3D Khối Trụ (3-Layer Volumetric Divine Light Pillar Cylinder) cao 42cm giáng thẳng từ trên cao xuống bi cái.
+    /// - 28 Mảnh Vỡ Lục Giác Tổ Ong 3D (ag_hex_shard_tile.png + khung viền lục giác 3D) bung vỡ tỏa ra xung quanh cột sáng theo vòm cầu 3D.
+    /// - Hệ thống hạt tinh thể ánh sáng Vàng Kim bay bổng lên dọc cột sáng.
     /// </summary>
     public class SkillAegisRescueAnim : MonoBehaviour
     {
+        private const int ShardCount = 28;
+        private const float Duration = 1.65f;
+
         private float elapsed;
-        private const float Duration = 1.45f;
         private Transform starRoot;
-        private Transform risingHalo;
-        private readonly Transform[] hexShards = new Transform[8];
-        private readonly Vector3[] shardDirs = new Vector3[8];
+        private Transform sunburstQuadTr;
+        private Transform pillarOuterTr;
+        private Transform pillarMidTr;
+        private Transform pillarCoreTr;
+        private Transform risingHaloA;
+        private Transform risingHaloB;
+
+        private readonly Transform[] hexShards = new Transform[ShardCount];
+        private readonly Vector3[] shardStartPos = new Vector3[ShardCount];
+        private readonly Vector3[] shardVel = new Vector3[ShardCount];
+        private readonly Vector3[] shardSpin = new Vector3[ShardCount];
         private LineRenderer[] allLines;
 
         private void Awake()
         {
-            Color goldHoly = new Color(1.0f, 0.88f, 0.32f, 1f);
-            Color cyanTech = new Color(0.24f, 0.96f, 1.0f, 1f);
-            Color whitePure = new Color(1.0f, 0.99f, 0.92f, 1f);
+            Color royalGold = new Color(1.00f, 0.85f, 0.26f, 1f);
+            Color warmAmber = new Color(1.00f, 0.68f, 0.14f, 1f);
+            Color celestialCyan = new Color(0.20f, 0.94f, 1.00f, 1f);
+            Color whitePure = new Color(1.00f, 0.99f, 0.92f, 1f);
 
-            // 1. Ấn Ngôi Sao 8 Cánh dưới mặt bàn
-            var sigil = new GameObject("OctagramRescueSigil");
+            // 1. Pháp Trận Hào Quang Mặt Trời 8 Cánh (ag_resurrection_sunburst.png) nở rộng dưới mặt nỉ
+            var sigil = new GameObject("OctagramRescueSunburstSigil");
             sigil.transform.SetParent(transform, false);
-            SkillFx.NewStarBurst("Star8Outer", sigil.transform, goldHoly, 0.115f, 0.048f, 8, 0.005f);
-            SkillFx.NewStarBurst("Star8Inner", sigil.transform, cyanTech, 0.082f, 0.035f, 8, 0.0035f, 22.5f);
-            SkillFx.NewCircle("SacredRim", sigil.transform, whitePure, 0.105f, 0.0045f, 48);
             starRoot = sigil.transform;
 
-            // 2. Cột Sáng Hồi Sinh (Divine Resurrection Beacon Pillar) cao 24cm
-            var pillarRoot = new GameObject("DivineLightPillar");
-            pillarRoot.transform.SetParent(transform, false);
-            for (int i = 0; i < 6; i++)
+            var sunQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            sunQuad.name = "ResurrectionSunburstQuad";
+            var sCol = sunQuad.GetComponent<Collider>();
+            if (sCol != null) Destroy(sCol);
+            sunQuad.transform.SetParent(sigil.transform, false);
+            sunQuad.transform.localPosition = new Vector3(0f, 0.001f, 0f);
+            sunQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            sunQuad.transform.localScale = new Vector3(0.245f, 0.245f, 1f);
+            var sMr = sunQuad.GetComponent<MeshRenderer>();
+            if (sMr != null)
             {
-                float a = i * (Mathf.PI * 2f / 6f);
-                float r = 0.026f;
-                Color beamCol = (i % 2 == 0) ? whitePure : goldHoly;
-                var beam = SkillFx.NewLine("PillarBeam_" + i, pillarRoot.transform, beamCol, 0.007f, false, 2);
-                beam.alignment = LineAlignment.View;
-                beam.startWidth = 0.0085f;
-                beam.endWidth = 0.002f;
-                beam.SetPosition(0, new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r));
-                beam.SetPosition(1, new Vector3(Mathf.Cos(a) * (r * 0.45f), 0.24f, Mathf.Sin(a) * (r * 0.45f)));
+                sMr.sharedMaterial = SkillFx.GetAegisResurrectionSunburstMaterial();
+                sMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                sMr.receiveShadows = false;
+                sMr.sortingOrder = 3;
             }
+            sunburstQuadTr = sunQuad.transform;
 
-            // Vòng thánh quang dâng lên dọc cột sáng
-            var haloGo = new GameObject("RisingHalo");
-            haloGo.transform.SetParent(transform, false);
-            SkillFx.NewPolygon("HaloHex", haloGo.transform, cyanTech, 0.056f, 0.0045f, 6, 30f);
-            SkillFx.NewCircle("HaloGold", haloGo.transform, goldHoly, 0.048f, 0.004f, 36);
-            risingHalo = haloGo.transform;
+            SkillFx.NewStarBurst("Star8OuterGold", sigil.transform, royalGold, 0.108f, 0.046f, 8, 0.0042f);
+            SkillFx.NewStarBurst("Star8InnerWhite", sigil.transform, whitePure, 0.082f, 0.035f, 8, 0.0028f, 22.5f);
+            SkillFx.NewCircle("SacredOuterGoldRim", sigil.transform, royalGold, 0.102f, 0.0040f, 52);
+            SkillFx.NewCircle("SacredInnerCyanRim", sigil.transform, celestialCyan, 0.068f, 0.0028f, 44);
 
-            // 3. Tám Mảnh Khiên Lục Giác bung vỡ (Shattering Shield Shards)
+            // 2. Cột Sáng Hồi Sinh Thánh Quang 3D Khối Trụ (3-Layer Volumetric Divine Light Pillar Cylinder) giáng từ trên cao xuống bi cái
+            var pillarRoot = new GameObject("DivineVolumetricLightPillar3D");
+            pillarRoot.transform.SetParent(transform, false);
+
+            var cylOuter = SkillFx.BuildVolumetricOpenCylinder(
+                "DivinePillarOuterAura", pillarRoot.transform,
+                0.064f, 0.082f, 0.42f,
+                royalGold, warmAmber, royalGold,
+                0.52f, 0.28f, 0.0f, 36, 12, 4);
+            pillarOuterTr = cylOuter.transform;
+
+            var cylMid = SkillFx.BuildVolumetricOpenCylinder(
+                "DivinePillarMidBeam", pillarRoot.transform,
+                0.042f, 0.048f, 0.40f,
+                whitePure, royalGold, warmAmber,
+                0.78f, 0.46f, 0.0f, 36, 12, 5);
+            pillarMidTr = cylMid.transform;
+
+            var cylCore = SkillFx.BuildVolumetricOpenCylinder(
+                "DivinePillarWhiteGoldCore", pillarRoot.transform,
+                0.025f, 0.028f, 0.38f,
+                whitePure, whitePure, royalGold,
+                0.95f, 0.64f, 0.0f, 32, 10, 6);
+            pillarCoreTr = cylCore.transform;
+
+            // 8 Tia Thánh Quang Dọc (Vertical God-Rays) chạy dọc theo thành cột sáng
             for (int i = 0; i < 8; i++)
             {
                 float a = i * (Mathf.PI * 2f / 8f);
-                var shard = new GameObject("AegisHexShard_" + i);
-                shard.transform.SetParent(transform, false);
-                Color sc = (i % 2 == 0) ? goldHoly : cyanTech;
-                SkillFx.NewPolygon("ShardHex", shard.transform, sc, 0.018f, 0.0036f, 6, i * 15f);
-                shard.transform.localPosition = new Vector3(Mathf.Cos(a) * 0.035f, 0.028f, Mathf.Sin(a) * 0.035f);
-                shard.transform.localRotation = Quaternion.Euler(35f, -a * Mathf.Rad2Deg, 20f);
-                hexShards[i] = shard.transform;
-                shardDirs[i] = new Vector3(Mathf.Cos(a), 0.55f + (i % 3) * 0.15f, Mathf.Sin(a)).normalized;
+                float r = 0.036f;
+                Color beamCol = (i % 2 == 0) ? whitePure : royalGold;
+                var beam = SkillFx.NewLine("GodRayBeam_" + i, pillarRoot.transform, beamCol, 0.0065f, false, 2);
+                beam.alignment = LineAlignment.View;
+                beam.startWidth = 0.0072f;
+                beam.endWidth = 0.0016f;
+                beam.SetPosition(0, new Vector3(Mathf.Cos(a) * r, 0.002f, Mathf.Sin(a) * r));
+                beam.SetPosition(1, new Vector3(Mathf.Cos(a) * (r * 0.72f), 0.34f, Mathf.Sin(a) * (r * 0.72f)));
             }
+
+            // Hai Vòng Thánh Quang dâng lên dọc cột sáng
+            var haloGoA = new GameObject("RisingSacredHaloA");
+            haloGoA.transform.SetParent(transform, false);
+            SkillFx.NewCircle("HaloGoldOuter", haloGoA.transform, royalGold, 0.058f, 0.0042f, 44);
+            SkillFx.NewCircle("HaloWhiteInner", haloGoA.transform, whitePure, 0.046f, 0.0024f, 40);
+            risingHaloA = haloGoA.transform;
+
+            var haloGoB = new GameObject("RisingSacredHaloB");
+            haloGoB.transform.SetParent(transform, false);
+            SkillFx.NewPolygon("HaloHexCyan", haloGoB.transform, celestialCyan, 0.064f, 0.0036f, 6, 30f);
+            risingHaloB = haloGoB.transform;
+
+            // 3. 28 Mảnh Khiên Lục Giác Tổ Ong 3D (Shattered Hexagonal Shield Shards — ag_hex_shard_tile.png)
+            // Phân bố thành 3 tầng vòm cầu xung quanh cột sáng, xen kẽ Xanh Thánh Quang & Vàng Hoàng Gia giống hệt 100% ảnh mẫu!
+            Material shardMat = SkillFx.GetAegisHexShardTileMaterial();
+            int idx = 0;
+            int[] ringCounts = { 11, 10, 7 };
+            float[] ringElevDeg = { 22f, 46f, 68f };
+            float[] ringStartR = { 0.056f, 0.054f, 0.048f };
+
+            for (int ring = 0; ring < ringCounts.Length; ring++)
+            {
+                int cnt = ringCounts[ring];
+                float elevRad = ringElevDeg[ring] * Mathf.Deg2Rad;
+                float cosE = Mathf.Cos(elevRad);
+                float sinE = Mathf.Sin(elevRad);
+                float baseR = ringStartR[ring];
+
+                for (int s = 0; s < cnt && idx < ShardCount; s++, idx++)
+                {
+                    float azim = (s + (ring % 2) * 0.5f) * (Mathf.PI * 2f / cnt);
+                    Vector3 normalDir = new Vector3(Mathf.Cos(azim) * cosE, sinE, Mathf.Sin(azim) * cosE).normalized;
+                    Vector3 initPos = new Vector3(normalDir.x * baseR, 0.014f + normalDir.y * baseR * 0.95f, normalDir.z * baseR);
+
+                    var shardGo = new GameObject("AegisHexShard3D_" + idx);
+                    shardGo.transform.SetParent(transform, false);
+                    shardGo.transform.localPosition = initPos;
+                    shardGo.transform.localRotation = Quaternion.LookRotation(normalDir, Vector3.up);
+
+                    // Tấm Quad phủ Texture mảnh vỡ lục giác 3D ag_hex_shard_tile.png
+                    var tileQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    tileQuad.name = "HexTileQuad_" + idx;
+                    var tCol = tileQuad.GetComponent<Collider>();
+                    if (tCol != null) Destroy(tCol);
+                    tileQuad.transform.SetParent(shardGo.transform, false);
+                    tileQuad.transform.localPosition = Vector3.zero;
+                    tileQuad.transform.localRotation = Quaternion.identity;
+                    float tileSize = Mathf.Lerp(0.024f, 0.018f, ring * 0.35f);
+                    tileQuad.transform.localScale = new Vector3(tileSize, tileSize, 1f);
+                    var tMr = tileQuad.GetComponent<MeshRenderer>();
+                    if (tMr != null)
+                    {
+                        tMr.sharedMaterial = shardMat;
+                        tMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        tMr.receiveShadows = false;
+                        tMr.sortingOrder = 7;
+                    }
+
+                    // Viền lục giác phát sáng sắc nét bao quanh từng mảnh khiên vỡ (xen kẽ Cyan và Gold)
+                    bool isGoldShard = ((idx + ring) % 2 == 0);
+                    Color rimCol = isGoldShard ? royalGold : celestialCyan;
+                    var hexRim = SkillFx.NewPolygon("ShardHexRim", shardGo.transform, rimCol, tileSize * 0.44f, 0.0022f, 6, 30f);
+                    hexRim.transform.localRotation = Quaternion.identity;
+                    var hexCore = SkillFx.NewPolygon("ShardHexInner", shardGo.transform, whitePure, tileSize * 0.28f, 0.0012f, 6, 30f);
+                    hexCore.transform.localRotation = Quaternion.identity;
+
+                    hexShards[idx] = shardGo.transform;
+                    shardStartPos[idx] = initPos;
+                    float outSpeed = Mathf.Lerp(0.11f, 0.19f, ((idx * 7) % 11) / 10f);
+                    shardVel[idx] = new Vector3(normalDir.x * outSpeed, (0.08f + normalDir.y * 0.12f), normalDir.z * outSpeed);
+                    shardSpin[idx] = new Vector3(
+                        ((idx % 2 == 0) ? 1f : -1f) * (140f + (idx * 19) % 120),
+                        ((idx % 3 == 0) ? -1f : 1f) * (160f + (idx * 23) % 140),
+                        95f);
+                }
+            }
+
+            // 4. Hệ thống Hạt Tinh Thể Ánh Sáng Vàng Kim bay lên dọc Cột Sáng Hồi Sinh (Golden Sparkle Particles)
+            var psGo = new GameObject("AegisDivineSparkles");
+            psGo.transform.SetParent(transform, false);
+            psGo.transform.localPosition = new Vector3(0f, 0.01f, 0f);
+            var ps = psGo.AddComponent<ParticleSystem>();
+            var psRen = psGo.GetComponent<ParticleSystemRenderer>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            var main = ps.main;
+            main.duration = 1.2f;
+            main.loop = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 1.25f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.18f, 0.48f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.007f, 0.015f);
+            main.gravityModifier = -0.15f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.playOnAwake = false;
+
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(whitePure, 0f),
+                    new GradientColorKey(royalGold, 0.45f),
+                    new GradientColorKey(celestialCyan, 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0f, 0f),
+                    new GradientAlphaKey(1f, 0.18f),
+                    new GradientAlphaKey(0.85f, 0.72f),
+                    new GradientAlphaKey(0f, 1f)
+                });
+            main.startColor = new ParticleSystem.MinMaxGradient(grad);
+
+            var emission = ps.emission;
+            emission.rateOverTime = 24f;
+            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 36) });
+
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 18f;
+            shape.radius = 0.055f;
+            shape.rotation = new Vector3(-90f, 0f, 0f);
+
+            if (psRen != null)
+            {
+                psRen.renderMode = ParticleSystemRenderMode.Billboard;
+                psRen.sharedMaterial = SkillFx.GetOverdriveSparkParticleMaterial();
+                psRen.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                psRen.receiveShadows = false;
+                psRen.sortingOrder = 8;
+            }
+            ps.Play();
 
             allLines = GetComponentsInChildren<LineRenderer>(true);
         }
@@ -4204,26 +5280,59 @@ namespace Game.Billiards.Skills
 
             if (starRoot != null)
             {
-                starRoot.Rotate(0f, 95f * Time.deltaTime, 0f, Space.Self);
-                float s = Mathf.Lerp(0.45f, 1.35f, ease);
+                starRoot.Rotate(0f, 72f * Time.deltaTime, 0f, Space.Self);
+                float s = Mathf.Lerp(0.58f, 1.28f, ease);
                 starRoot.localScale = new Vector3(s, 1f, s);
             }
 
-            if (risingHalo != null)
+            if (sunburstQuadTr != null)
             {
-                risingHalo.localPosition = new Vector3(0f, Mathf.Lerp(0.01f, 0.20f, ease), 0f);
-                risingHalo.Rotate(0f, -180f * Time.deltaTime, 0f, Space.Self);
+                float pulse = 0.245f * (1f + 0.08f * Mathf.Sin(elapsed * 14f));
+                sunburstQuadTr.localScale = new Vector3(pulse, pulse, 1f);
             }
 
-            for (int i = 0; i < hexShards.Length; i++)
+            // Cột sáng hồi sinh xoay nhẹ và thu hẹp thanh thoát khi t tiến về 1
+            float pillarFadeWidth = t < 0.65f ? Mathf.Lerp(0.85f, 1.08f, t / 0.65f) : Mathf.Lerp(1.08f, 0.15f, (t - 0.65f) / 0.35f);
+            if (pillarOuterTr != null)
+            {
+                pillarOuterTr.Rotate(0f, -90f * Time.deltaTime, 0f, Space.Self);
+                pillarOuterTr.localScale = new Vector3(pillarFadeWidth, 1f, pillarFadeWidth);
+            }
+            if (pillarMidTr != null)
+            {
+                pillarMidTr.Rotate(0f, 140f * Time.deltaTime, 0f, Space.Self);
+                pillarMidTr.localScale = new Vector3(pillarFadeWidth, 1f, pillarFadeWidth);
+            }
+            if (pillarCoreTr != null)
+            {
+                pillarCoreTr.localScale = new Vector3(pillarFadeWidth, 1f, pillarFadeWidth);
+            }
+
+            if (risingHaloA != null)
+            {
+                risingHaloA.localPosition = new Vector3(0f, Mathf.Lerp(0.008f, 0.28f, ease), 0f);
+                risingHaloA.Rotate(0f, -180f * Time.deltaTime, 0f, Space.Self);
+            }
+            if (risingHaloB != null)
+            {
+                float uB = Mathf.Clamp01((elapsed - 0.12f) / (Duration * 0.85f));
+                risingHaloB.localPosition = new Vector3(0f, Mathf.Lerp(0.006f, 0.22f, 1f - Mathf.Pow(1f - uB, 2.5f)), 0f);
+                risingHaloB.Rotate(0f, 160f * Time.deltaTime, 0f, Space.Self);
+            }
+
+            // Cập nhật 28 mảnh khiên lục giác 3D bung vỡ ra xung quanh cột sáng rồi lơ lửng chậm lại
+            float shardMoveEase = 1f - Mathf.Pow(1f - t, 2.4f);
+            float shardScale = t < 0.72f ? 1f : Mathf.Clamp01((1f - t) / 0.28f);
+            for (int i = 0; i < ShardCount; i++)
             {
                 var sh = hexShards[i];
                 if (sh == null) continue;
-                sh.localPosition += shardDirs[i] * (0.14f * (1f - t * 0.6f) * Time.deltaTime);
-                sh.Rotate(220f * Time.deltaTime, 160f * Time.deltaTime, 0f, Space.Self);
+                sh.localPosition = shardStartPos[i] + shardVel[i] * (shardMoveEase * 0.62f);
+                sh.Rotate(shardSpin[i] * (Time.deltaTime * (1f - t * 0.55f)), Space.Self);
+                sh.localScale = Vector3.one * shardScale;
             }
 
-            float fade = t < 0.55f ? 1f : Mathf.Clamp01((1f - t) / 0.45f);
+            float fade = t < 0.60f ? 1f : Mathf.Clamp01((1f - t) / 0.40f);
             if (allLines != null)
             {
                 for (int i = 0; i < allLines.Length; i++)
@@ -5503,5 +6612,669 @@ namespace Game.Billiards.Skills
             }
         }
     }
+
+    // =========================================================================
+    // THÀNH PHẦN 3D CHO SKILL #05: BI CÁI BÓNG MA (U MINH LINH HỒN - SPECTRAL WRAITH)
+    // =========================================================================
+
+    /// <summary>
+    /// Màn Khói Trắng Sương Mù Linh Hồn 3D bao quanh Bi Cái (Phương Án 1: 1. SPECTRAL WRAITH - U MINH LINH HỒN):
+    /// - Hệ thống ParticleSystem phun Khói Trắng Sương Mù Tinh Khiết (#FFFFFF -> #F0FAF8) bồng bềnh quanh bi cái.
+    /// - 12 Lọn Khói Trắng Sương Mù 3D (pc_ectoplasm_smoke_wisp.png) chia làm 2 tầng (6 đám khói đệm dưới chân + 6 lọn khói trắng uốn cong vươn cao)
+    ///   bốc lên từ Pháp Trận Cổ Ngữ ôm quanh quả bi cái trắng sứ giống hệt 100% Panel 1.
+    /// - Tự động phát hiện khoảnh khắc bi cái lăn xuyên qua lòng bi đối thủ để kích hoạt vòng khói nổ &amp; âm thanh gió linh hồn Doppler.
+    /// </summary>
+    public class SkillPhantomWraithCueShroud : MonoBehaviour
+    {
+        private const int SmokeWispCount = 8;
+        private SkillMatchController ctrl;
+        private BallController cueBall;
+        private readonly Transform[] wispQuads = new Transform[SmokeWispCount];
+        private readonly MeshRenderer[] wispRenderers = new MeshRenderer[SmokeWispCount];
+        private MaterialPropertyBlock wispProps;
+        private readonly HashSet<int> triggeredBallIds = new HashSet<int>();
+        private Color colMint;
+        private Color colIce;
+        private Color colWhite;
+
+        public void Init(SkillMatchController controller, BallController cue, Color whiteCol, Color mintCol, Color iceCol)
+        {
+            ctrl = controller;
+            cueBall = cue;
+            colWhite = whiteCol;
+            colMint = mintCol;
+            colIce = iceCol;
+            wispProps = new MaterialPropertyBlock();
+
+            Material smokeMat = SkillFx.GetPhantomEctoplasmSmokeMaterial();
+
+            // 1. Hệ thống ParticleSystem phun Khói Linh Hồn 3D liên tục quanh Bi Cái (cấu hình bản trước, màu Trắng)
+            var psGo = new GameObject("WraithCueSmokeParticles");
+            psGo.transform.SetParent(transform, false);
+            psGo.transform.localPosition = new Vector3(0f, -0.016f, 0f);
+            var ps = psGo.AddComponent<ParticleSystem>();
+            var psRenderer = psGo.GetComponent<ParticleSystemRenderer>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            var main = ps.main;
+            main.duration = 2.0f;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.75f, 1.25f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.012f, 0.036f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.052f, 0.092f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = -0.024f; // Khói sương trắng bốc nhẹ nhàng lên trên
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startColor = Color.white;
+            main.playOnAwake = false;
+
+            var colOverLife = ps.colorOverLifetime;
+            colOverLife.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(colWhite, 0f),
+                    new GradientColorKey(colMint, 0.50f),
+                    new GradientColorKey(colIce, 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0f, 0f),
+                    new GradientAlphaKey(0.46f, 0.24f),
+                    new GradientAlphaKey(0.32f, 0.64f),
+                    new GradientAlphaKey(0f, 1f)
+                });
+            colOverLife.color = new ParticleSystem.MinMaxGradient(grad);
+
+            var emission = ps.emission;
+            emission.rateOverTime = 24f;
+
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = 0.032f;
+            shape.rotation = new Vector3(-90f, 0f, 0f);
+
+            var sizeOverLife = ps.sizeOverLifetime;
+            sizeOverLife.enabled = true;
+            sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 0.62f),
+                new Keyframe(0.45f, 1.04f),
+                new Keyframe(1f, 1.42f)));
+
+            var rotOverLife = ps.rotationOverLifetime;
+            rotOverLife.enabled = true;
+            rotOverLife.z = new ParticleSystem.MinMaxCurve(-0.85f, 0.85f);
+
+            if (psRenderer != null)
+            {
+                psRenderer.renderMode = ParticleSystemRenderMode.Billboard;
+                psRenderer.sharedMaterial = smokeMat;
+                psRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                psRenderer.receiveShadows = false;
+                psRenderer.sortingOrder = 5;
+            }
+            ps.Play();
+
+            // 2. Tám Dải Lụa Khói Ma Trơi 3D (Billboard Smoke Wisps) xoáy nâng lên quanh Bi Cái y như bản trước (màu Trắng)
+            for (int i = 0; i < SmokeWispCount; i++)
+            {
+                var qGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                qGo.name = "CueWraithSmokeWisp_" + i;
+                var col = qGo.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                qGo.transform.SetParent(transform, false);
+                qGo.transform.localScale = Vector3.zero;
+                var mr = qGo.GetComponent<MeshRenderer>();
+                if (mr != null)
+                {
+                    mr.sharedMaterial = smokeMat;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    mr.sortingOrder = 6;
+                }
+                wispQuads[i] = qGo.transform;
+                wispRenderers[i] = mr;
+            }
+
+            UpdateCueSmokeWisps();
+        }
+
+        private void LateUpdate()
+        {
+            UpdateCueSmokeWisps();
+
+            // Kiểm tra khoảnh khắc Bi Cái lăn xuyên qua lòng viên bi đối thủ khi đang bắn
+            if (ctrl != null && ctrl.IsShotInFlight && cueBall != null && UI.AimGuide.IgnoreBallPredicate != null)
+            {
+                var allBalls = FindObjectsOfType<BallController>();
+                Vector3 cuePos = cueBall.transform.position;
+                const float passRadius = 0.054f; // ~ 2 * BallRadius
+                for (int i = 0; i < allBalls.Length; i++)
+                {
+                    var b = allBalls[i];
+                    if (b == null || b == cueBall || b.IsPocketed || !b.gameObject.activeInHierarchy) continue;
+                    if (!UI.AimGuide.IgnoreBallPredicate(b)) continue;
+
+                    Vector3 d = b.transform.position - cuePos;
+                    d.y = 0f;
+                    if (d.sqrMagnitude <= passRadius * passRadius)
+                    {
+                        if (triggeredBallIds.Add(b.BallNumber))
+                        {
+                            SkillAudio.PlayPhantomPassThrough();
+                            SpawnPassThroughWraithBurst(b.transform.position);
+                        }
+                    }
+                }
+            }
+            else if (triggeredBallIds.Count > 0)
+            {
+                triggeredBallIds.Clear();
+            }
+        }
+
+        private void UpdateCueSmokeWisps()
+        {
+            float t = Time.time;
+            var cam = UnityEngine.Camera.main;
+            Vector3 camPos = cam != null ? cam.transform.position : (transform.position + new Vector3(0f, 1f, -1f));
+
+            for (int i = 0; i < SmokeWispCount; i++)
+            {
+                var w = wispQuads[i];
+                var mr = wispRenderers[i];
+                if (w == null || mr == null) continue;
+
+                float phase = Mathf.Repeat(t * 0.62f + i / (float)SmokeWispCount, 1f);
+                float baseAng = i * (Mathf.PI * 2f / SmokeWispCount) + t * 0.85f;
+                float r = Mathf.Lerp(0.044f, 0.022f, phase);
+                float y = Mathf.Lerp(-0.018f, 0.042f, phase);
+
+                Vector3 localPos = new Vector3(Mathf.Cos(baseAng) * r, y, Mathf.Sin(baseAng) * r);
+                w.localPosition = localPos;
+
+                Vector3 worldPos = transform.TransformPoint(localPos);
+                Vector3 toCam = camPos - worldPos;
+                if (toCam.sqrMagnitude > 0.0001f)
+                {
+                    float rollZ = Mathf.Sin(t * 2.4f + i * 1.7f) * 28f + phase * 65f;
+                    w.rotation = Quaternion.LookRotation(-toCam.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, rollZ);
+                }
+
+                float bell = Mathf.Sin(phase * Mathf.PI);
+                float smoothFade = bell * Mathf.Sqrt(Mathf.Max(0f, bell));
+                float scale = Mathf.Lerp(0.058f, 0.096f, bell);
+                w.localScale = new Vector3(scale, scale * 1.14f, 1f);
+
+                float alpha = smoothFade * 0.52f;
+                Color c = Color.Lerp(colWhite, colMint, phase * 0.6f);
+                c.a = alpha;
+                mr.GetPropertyBlock(wispProps);
+                wispProps.SetColor("_Color", c);
+                mr.SetPropertyBlock(wispProps);
+            }
+        }
+
+        private void SpawnPassThroughWraithBurst(Vector3 ballPos)
+        {
+            var go = new GameObject("WraithPassThroughSmokeBurst");
+            go.transform.position = new Vector3(ballPos.x, ballPos.y - 0.022f, ballPos.z);
+            SkillFx.NewCircle("OuterMintWave", go.transform, colWhite, 0.044f, 0.0055f, 36);
+            SkillFx.NewCircle("InnerIceWave", go.transform, colMint, 0.030f, 0.0042f, 32);
+            var fade = go.AddComponent<SkillExpandFade>();
+            fade.maxScale = 2.65f;
+            fade.duration = 0.48f;
+        }
+    }
+
+    /// <summary>
+    /// Hào Quang Khói Linh Hồn &amp; Vòng Tròn Nét Đứt dưới chân từng viên Bi Đối Thủ đang còn trên bàn (#9, #11... trong Panel 1):
+    /// - Chạy trực tiếp trên auraRoot độc lập để luôn tự hủy ngay lập tức nếu viên bi rơi xuống lỗ (IsPocketed) hoặc bị ẩn,
+    ///   loại bỏ hoàn toàn 100% hiện tượng kẹt hình khói ở miệng lỗ!
+    /// </summary>
+    public class SkillPhantomBallWraithAura : MonoBehaviour
+    {
+        private const int WispCount = 5;
+        private static readonly Dictionary<BallController, SkillPhantomBallWraithAura> activeAuras = new Dictionary<BallController, SkillPhantomBallWraithAura>();
+
+        private BallController targetBall;
+        private float surfaceY;
+        private Transform dashedRingHolder;
+        private readonly Transform[] smokeWisps = new Transform[WispCount];
+        private readonly MeshRenderer[] smokeRenderers = new MeshRenderer[WispCount];
+        private MaterialPropertyBlock propBlock;
+        private Color primarySmokeCol;
+        private Color secondarySmokeCol;
+
+        public static void Attach(BallController ball, float clothY)
+        {
+            if (ball == null) return;
+            Detach(ball);
+            // TUYỆT ĐỐI không gắn hiệu ứng lên bi đã vào lỗ hoặc đang inactive!
+            if (ball.IsPocketed || !ball.gameObject.activeInHierarchy) return;
+
+            var rootGo = new GameObject("PhantomBallWraithAura_" + ball.BallNumber);
+            Vector3 pos = ball.transform.position;
+            rootGo.transform.position = new Vector3(pos.x, clothY + 0.002f, pos.z);
+
+            var comp = rootGo.AddComponent<SkillPhantomBallWraithAura>();
+            comp.targetBall = ball;
+            comp.surfaceY = clothY;
+            activeAuras[ball] = comp;
+            comp.BuildVisuals();
+        }
+
+        public static void Detach(BallController ball)
+        {
+            if (ball == null) return;
+            if (activeAuras.TryGetValue(ball, out var existing))
+            {
+                activeAuras.Remove(ball);
+                if (existing != null && existing.gameObject != null)
+                {
+                    Destroy(existing.gameObject);
+                }
+            }
+        }
+
+        private void BuildVisuals()
+        {
+            propBlock = new MaterialPropertyBlock();
+
+            // Phối xen kẽ 2 tông màu đúng y hệt Panel 1: Bi #9 Xanh Ngọc Linh Hồn (#40FFD0), Bi #11 Tím U Minh (#A86BFF)
+            bool useMintPalette = (targetBall.BallNumber == 9) || (targetBall.BallNumber != 11 && (targetBall.BallNumber % 2 == 1));
+            if (useMintPalette)
+            {
+                primarySmokeCol = new Color(0.28f, 1.00f, 0.84f, 1f);   // Ectoplasm Mint
+                secondarySmokeCol = new Color(0.75f, 0.99f, 0.96f, 1f); // Pale Spectral Ice
+            }
+            else
+            {
+                primarySmokeCol = new Color(0.72f, 0.48f, 1.00f, 1f);   // Phantom Violet
+                secondarySmokeCol = new Color(0.45f, 0.88f, 1.00f, 1f); // Spectral Cyan-Violet
+            }
+
+            // 1. Vòng Tròn Nét Đứt Linh Hồn (Dashed Spirit Ring - 14 đoạn nét đứt mảnh) dưới chân bi đối thủ (khớp 100% Panel 1!)
+            var ringGo = new GameObject("DashedSpiritRing");
+            ringGo.transform.SetParent(transform, false);
+            dashedRingHolder = ringGo.transform;
+
+            const int dashCount = 14;
+            const float ringR = 0.044f;
+            float stepDeg = 360f / dashCount;
+            for (int d = 0; d < dashCount; d++)
+            {
+                float a0 = d * stepDeg + 4f;
+                float a1 = (d + 1) * stepDeg - 6f;
+                SkillFx.NewArc("SpiritDash_" + d, dashedRingHolder, primarySmokeCol, ringR, 0.0024f, a0, a1, 5);
+            }
+            SkillFx.NewCircle("InnerFaintSpiritCircle", dashedRingHolder, new Color(secondarySmokeCol.r, secondarySmokeCol.g, secondarySmokeCol.b, 0.52f), 0.033f, 0.0016f, 32);
+
+            // 2. Hệ thống ParticleSystem phun Khói Linh Hồn 3D quanh từng Bi Đối Thủ y như bản trước
+            Material smokeMat = SkillFx.GetPhantomEctoplasmSmokeMaterial();
+            var psGo = new GameObject("OpponentBallWraithParticles");
+            psGo.transform.SetParent(transform, false);
+            psGo.transform.localPosition = new Vector3(0f, 0.008f, 0f);
+            var ps = psGo.AddComponent<ParticleSystem>();
+            var psRenderer = psGo.GetComponent<ParticleSystemRenderer>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            var main = ps.main;
+            main.duration = 2.0f;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.68f, 1.15f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.010f, 0.030f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.046f, 0.080f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = -0.020f;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.startColor = Color.white;
+            main.playOnAwake = false;
+
+            var colOverLife = ps.colorOverLifetime;
+            colOverLife.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(secondarySmokeCol, 0f),
+                    new GradientColorKey(primarySmokeCol, 0.55f),
+                    new GradientColorKey(primarySmokeCol, 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0f, 0f),
+                    new GradientAlphaKey(0.42f, 0.25f),
+                    new GradientAlphaKey(0.28f, 0.68f),
+                    new GradientAlphaKey(0f, 1f)
+                });
+            colOverLife.color = new ParticleSystem.MinMaxGradient(grad);
+
+            var emission = ps.emission;
+            emission.rateOverTime = 14f;
+
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = 0.028f;
+            shape.rotation = new Vector3(-90f, 0f, 0f);
+
+            var sizeOverLife = ps.sizeOverLifetime;
+            sizeOverLife.enabled = true;
+            sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 0.60f),
+                new Keyframe(0.5f, 1.04f),
+                new Keyframe(1f, 1.36f)));
+
+            var rotOverLife = ps.rotationOverLifetime;
+            rotOverLife.enabled = true;
+            rotOverLife.z = new ParticleSystem.MinMaxCurve(-0.75f, 0.75f);
+
+            if (psRenderer != null)
+            {
+                psRenderer.renderMode = ParticleSystemRenderMode.Billboard;
+                psRenderer.sharedMaterial = smokeMat;
+                psRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                psRenderer.receiveShadows = false;
+                psRenderer.sortingOrder = 4;
+            }
+            ps.Play();
+
+            // 3. Năm Dải Lụa Khói Ma Trơi 3D (pc_ectoplasm_smoke_wisp.png) ôm quanh viên bi đối thủ y như bản trước
+            for (int i = 0; i < WispCount; i++)
+            {
+                var qGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                qGo.name = "BallWraithWisp_" + i;
+                var col = qGo.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                qGo.transform.SetParent(transform, false);
+                qGo.transform.localScale = Vector3.zero;
+                var mr = qGo.GetComponent<MeshRenderer>();
+                if (mr != null)
+                {
+                    mr.sharedMaterial = smokeMat;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    mr.sortingOrder = 5;
+                }
+                smokeWisps[i] = qGo.transform;
+                smokeRenderers[i] = mr;
+            }
+
+            UpdateBallAuraTransforms();
+        }
+
+        private void LateUpdate()
+        {
+            if (targetBall == null || targetBall.IsPocketed || !targetBall.gameObject.activeInHierarchy)
+            {
+                if (targetBall != null) activeAuras.Remove(targetBall);
+                Destroy(gameObject);
+                return;
+            }
+
+            UpdateBallAuraTransforms();
+        }
+
+        private void UpdateBallAuraTransforms()
+        {
+            if (targetBall == null) return;
+            Vector3 bPos = targetBall.transform.position;
+            transform.position = new Vector3(bPos.x, surfaceY + 0.002f, bPos.z);
+
+            if (dashedRingHolder != null)
+            {
+                dashedRingHolder.Rotate(0f, 28f * Time.deltaTime, 0f, Space.Self);
+            }
+
+            float t = Time.time + targetBall.BallNumber * 0.7f;
+            var cam = UnityEngine.Camera.main;
+            Vector3 camPos = cam != null ? cam.transform.position : (bPos + new Vector3(0f, 1f, -1f));
+
+            for (int i = 0; i < WispCount; i++)
+            {
+                var w = smokeWisps[i];
+                var mr = smokeRenderers[i];
+                if (w == null || mr == null) continue;
+
+                float phase = Mathf.Repeat(t * 0.55f + i / (float)WispCount, 1f);
+                float ang = i * (Mathf.PI * 2f / WispCount) + t * 0.65f;
+                float r = Mathf.Lerp(0.038f, 0.020f, phase);
+                float y = Mathf.Lerp(0.010f, 0.052f, phase);
+
+                Vector3 localPos = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+                w.localPosition = localPos;
+
+                Vector3 worldPos = transform.TransformPoint(localPos);
+                Vector3 toCam = camPos - worldPos;
+                if (toCam.sqrMagnitude > 0.0001f)
+                {
+                    float rollZ = Mathf.Sin(t * 2.2f + i * 1.9f) * 24f + phase * 48f;
+                    w.rotation = Quaternion.LookRotation(-toCam.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, rollZ);
+                }
+
+                float bell = Mathf.Sin(phase * Mathf.PI);
+                float smoothFade = bell * Mathf.Sqrt(Mathf.Max(0f, bell));
+                float scale = Mathf.Lerp(0.048f, 0.080f, bell);
+                w.localScale = new Vector3(scale, scale * 1.12f, 1f);
+
+                float alpha = smoothFade * 0.46f;
+                Color c = Color.Lerp(secondarySmokeCol, primarySmokeCol, phase);
+                c.a = alpha;
+                mr.GetPropertyBlock(propBlock);
+                propBlock.SetColor("_Color", c);
+                mr.SetPropertyBlock(propBlock);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (targetBall != null && activeAuras.TryGetValue(targetBall, out var cur) && cur == this)
+            {
+                activeAuras.Remove(targetBall);
+            }
+        }
+    }
+
+    // =========================================================================
+    // THÀNH PHẦN 3D CHO SKILL #11: HOÁN VỊ KHÔNG GIAN (MA TRẬN SỐ HÓA VOXEL - CYBER MATRIX)
+    // =========================================================================
+
+    /// <summary>
+    /// Đám Mây 14 Hạt Khối Vuông Voxel 3D (SkillCyberVoxelClusterAnim) lơ lửng và trồi lên quanh viên bi
+    /// bên trong Ống Trụ Công Nghệ Trong Suốt 3D (khớp 100% Panel 3: Cyber-Matrix Voxel Teleport).
+    /// </summary>
+    public class SkillCyberVoxelClusterAnim : MonoBehaviour
+    {
+        private const int VoxelCount = 14;
+        private readonly Transform[] voxels = new Transform[VoxelCount];
+        private readonly float[] baseAngles = new float[VoxelCount];
+        private readonly float[] baseRadii = new float[VoxelCount];
+        private readonly float[] speeds = new float[VoxelCount];
+
+        public void Init(Color primaryColor, Color accentColor)
+        {
+            Color whiteEdge = new Color(0.95f, 1.0f, 1.0f, 1f);
+            for (int i = 0; i < VoxelCount; i++)
+            {
+                bool isPrimary = (i % 3 != 0);
+                Color bodyCol = isPrimary ? primaryColor : accentColor;
+                float size = Mathf.Lerp(0.0070f, 0.0138f, ((i * 7) % 10) / 9f);
+                var vGo = SkillFx.CreateCyberVoxelCube("MatrixVoxel_" + i, transform, size, bodyCol, whiteEdge);
+                voxels[i] = vGo.transform;
+                baseAngles[i] = i * (Mathf.PI * 2f / VoxelCount);
+                baseRadii[i] = Mathf.Lerp(0.018f, 0.044f, (i % 4) / 3f);
+                speeds[i] = Mathf.Lerp(0.52f, 0.92f, (i % 5) / 4f);
+            }
+        }
+
+        private void Update()
+        {
+            float t = Time.time;
+            for (int i = 0; i < VoxelCount; i++)
+            {
+                var v = voxels[i];
+                if (v == null) continue;
+
+                float phase = Mathf.Repeat(t * speeds[i] + i * 0.14f, 1f);
+                float ang = baseAngles[i] + t * (i % 2 == 0 ? 1.15f : -1.05f);
+                float r = baseRadii[i] * Mathf.Lerp(1.08f, 0.68f, phase);
+                float y = Mathf.Lerp(0.010f, 0.185f, phase);
+
+                v.localPosition = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+                v.Rotate(new Vector3(115f, 175f, 90f) * Time.deltaTime, Space.Self);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Mạch Dẫn Bản Mạch Điện Tử Trên Mặt Nỉ &amp; Dòng Chảy Hạt Voxel 3D (SkillCyberMatrixConduit):
+    /// - Dải Bản Mạch PCB (qs_cyber_circuit_conduit.png) nằm sát mặt nỉ nối liền Ma Trận Lục Giác A và Ma Trận Lục Giác B.
+    /// - 2 Đường Ray Biên phát sáng + 12 Khối Vuông Voxel 3D trượt dọc theo mạch dẫn (khớp 100% Panel 3!).
+    /// </summary>
+    public class SkillCyberMatrixConduit : MonoBehaviour
+    {
+        private const int ConduitVoxelCount = 12;
+        private Transform conduitQuad;
+        private LineRenderer leftRail;
+        private LineRenderer rightRail;
+        private LineRenderer centerBus;
+        private readonly Transform[] streamVoxels = new Transform[ConduitVoxelCount];
+        private Vector3 ptA;
+        private Vector3 ptB;
+        private float surfaceY;
+
+        public void Init(Color colA, Color colB)
+        {
+            Color whiteHot = new Color(0.94f, 1.0f, 1.0f, 1f);
+
+            var qGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            qGo.name = "CyberCircuitConduitQuad";
+            var col = qGo.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            qGo.transform.SetParent(transform, false);
+            var mr = qGo.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                mr.sharedMaterial = SkillFx.GetQuantumCyberCircuitConduitMaterial();
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.sortingOrder = 2;
+            }
+            conduitQuad = qGo.transform;
+
+            leftRail = SkillFx.NewLine("ConduitLeftRail", transform, colA, 0.0042f, false, 2, true);
+            leftRail.alignment = LineAlignment.View;
+            leftRail.startColor = colA;
+            leftRail.endColor = colB;
+
+            rightRail = SkillFx.NewLine("ConduitRightRail", transform, colA, 0.0042f, false, 2, true);
+            rightRail.alignment = LineAlignment.View;
+            rightRail.startColor = colA;
+            rightRail.endColor = colB;
+
+            centerBus = SkillFx.NewLine("ConduitCenterBus", transform, whiteHot, 0.0028f, false, 2, true);
+            centerBus.alignment = LineAlignment.View;
+            centerBus.startColor = Color.Lerp(colA, whiteHot, 0.55f);
+            centerBus.endColor = Color.Lerp(colB, whiteHot, 0.55f);
+
+            for (int i = 0; i < ConduitVoxelCount; i++)
+            {
+                bool fromA = (i % 2 == 0);
+                Color vCol = fromA ? colA : colB;
+                float sz = Mathf.Lerp(0.0072f, 0.0135f, (i % 4) / 3f);
+                var vGo = SkillFx.CreateCyberVoxelCube("ConduitVoxel_" + i, transform, sz, vCol, whiteHot);
+                streamVoxels[i] = vGo.transform;
+            }
+        }
+
+        public void UpdateEndpoints(Vector3 a, Vector3 b, float clothY)
+        {
+            ptA = a;
+            ptB = b;
+            surfaceY = clothY;
+            RefreshGeometry();
+        }
+
+        private void Update()
+        {
+            RefreshGeometry();
+        }
+
+        private void RefreshGeometry()
+        {
+            Vector3 d = new Vector3(ptB.x - ptA.x, 0f, ptB.z - ptA.z);
+            float dist = d.magnitude;
+            if (dist < 0.02f)
+            {
+                if (conduitQuad != null) conduitQuad.gameObject.SetActive(false);
+                if (leftRail != null) leftRail.enabled = false;
+                if (rightRail != null) rightRail.enabled = false;
+                if (centerBus != null) centerBus.enabled = false;
+                for (int i = 0; i < ConduitVoxelCount; i++)
+                    if (streamVoxels[i] != null) streamVoxels[i].gameObject.SetActive(false);
+                return;
+            }
+
+            Vector3 dir = d / dist;
+            Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
+            Vector3 mid = (ptA + ptB) * 0.5f;
+            float y = surfaceY + 0.0025f;
+
+            if (conduitQuad != null)
+            {
+                if (!conduitQuad.gameObject.activeSelf) conduitQuad.gameObject.SetActive(true);
+                conduitQuad.position = new Vector3(mid.x, y, mid.z);
+                float angleDeg = Mathf.Atan2(dir.z, dir.x) * Mathf.Rad2Deg;
+                conduitQuad.rotation = Quaternion.Euler(90f, -angleDeg, 0f);
+                conduitQuad.localScale = new Vector3(dist, 0.132f, 1f);
+            }
+
+            const float railHalfW = 0.038f;
+            Vector3 pA = new Vector3(ptA.x, y + 0.0008f, ptA.z);
+            Vector3 pB = new Vector3(ptB.x, y + 0.0008f, ptB.z);
+
+            if (leftRail != null)
+            {
+                leftRail.enabled = true;
+                leftRail.SetPosition(0, pA + perp * railHalfW);
+                leftRail.SetPosition(1, pB + perp * railHalfW);
+            }
+            if (rightRail != null)
+            {
+                rightRail.enabled = true;
+                rightRail.SetPosition(0, pA - perp * railHalfW);
+                rightRail.SetPosition(1, pB - perp * railHalfW);
+            }
+            if (centerBus != null)
+            {
+                centerBus.enabled = true;
+                centerBus.SetPosition(0, pA);
+                centerBus.SetPosition(1, pB);
+            }
+
+            float t = Time.time;
+            for (int i = 0; i < ConduitVoxelCount; i++)
+            {
+                var v = streamVoxels[i];
+                if (v == null) continue;
+                if (!v.gameObject.activeSelf) v.gameObject.SetActive(true);
+
+                bool forward = (i % 2 == 0);
+                float phase = Mathf.Repeat(t * 0.85f + i / (float)ConduitVoxelCount, 1f);
+                float u = forward ? phase : (1f - phase);
+                float laneOffset = ((i % 3) - 1) * 0.018f + Mathf.Sin(u * Mathf.PI * 3f + i) * 0.009f;
+                float heightY = surfaceY + 0.014f + Mathf.Sin(u * Mathf.PI) * 0.026f + (i % 2) * 0.009f;
+
+                Vector3 pos = Vector3.Lerp(pA, pB, u) + perp * laneOffset;
+                pos.y = heightY;
+                v.position = pos;
+                v.Rotate(new Vector3(140f, 220f, 95f) * Time.deltaTime, Space.Self);
+            }
+        }
+    }
 }
+
 

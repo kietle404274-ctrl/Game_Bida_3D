@@ -21,6 +21,8 @@ namespace Game.Billiards.UI
         private float currentAngleDeg;
         private bool isOpen;
         private Input.PlayerInputController inputController;
+        private Physics.CueController cachedCue;
+        private Camera.CameraDirector cachedCameraDirector;
 
         public static CueElevationSelector Instance { get; private set; }
 
@@ -150,15 +152,15 @@ namespace Game.Billiards.UI
         /// <summary>Cây cơ 3D nâng theo góc đã chọn ngay lập tức (kể cả khi popup đang mở).</summary>
         private void ApplyToCue()
         {
-            var cue = FindObjectOfType<Physics.CueController>();
-            if (cue == null) return;
-            cue.SetElevation(currentAngleDeg);
+            if (cachedCue == null) cachedCue = FindObjectOfType<Physics.CueController>();
+            if (cachedCue == null) return;
+            cachedCue.SetElevation(currentAngleDeg);
 
-            var cam = FindObjectOfType<Camera.CameraDirector>();
+            if (cachedCameraDirector == null) cachedCameraDirector = FindObjectOfType<Camera.CameraDirector>();
             if (inputController == null) inputController = FindObjectOfType<Input.PlayerInputController>();
-            if (cam != null && inputController != null)
+            if (cachedCameraDirector != null && inputController != null)
             {
-                cue.UpdateAim(cam.AimDirection, inputController.CurrentPower01);
+                cachedCue.UpdateAim(cachedCameraDirector.AimDirection, inputController.CurrentPower01);
             }
         }
 

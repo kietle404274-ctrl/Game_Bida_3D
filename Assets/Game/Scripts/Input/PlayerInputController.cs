@@ -85,6 +85,21 @@ namespace Game.Billiards.Input
 
         private bool isBreakPlacementConfirmed = false;
         public bool IsBreakPlacementConfirmed => isBreakPlacementConfirmed;
+        private float turnAimMouseDeltaAccum = 0f;
+
+        private void NotifyLocalTurnActivity()
+        {
+            if (IsOpponentTurn()) return;
+            if (turnManager != null && matchStateManager != null)
+            {
+                turnManager.NotifyPlayerInputActivity(matchStateManager.CurrentPlayerIndex);
+            }
+        }
+
+        private void HandleBallInHandMoved(Vector3 movedPos)
+        {
+            NotifyLocalTurnActivity();
+        }
 
         public event Action<float> OnPowerChanged;
         public event Action<ShotCommand> OnShotInitiated;
@@ -117,6 +132,8 @@ namespace Game.Billiards.Input
             {
                 ballInHandController.OnBallInHandConfirmed -= HandleBallInHandConfirmed;
                 ballInHandController.OnBallInHandConfirmed += HandleBallInHandConfirmed;
+                ballInHandController.OnBallInHandMoved -= HandleBallInHandMoved;
+                ballInHandController.OnBallInHandMoved += HandleBallInHandMoved;
                 ballInHandController.InputBlockedPredicate = () => IsOpponentTurn() || Skills.SkillMatchController.IsGameplayInputLocked;
             }
 
@@ -142,6 +159,7 @@ namespace Game.Billiards.Input
             if (ballInHandController != null)
             {
                 ballInHandController.OnBallInHandConfirmed -= HandleBallInHandConfirmed;
+                ballInHandController.OnBallInHandMoved -= HandleBallInHandMoved;
             }
 
             if (turnManager != null)
@@ -182,6 +200,8 @@ namespace Game.Billiards.Input
             {
                 ballInHandController.OnBallInHandConfirmed -= HandleBallInHandConfirmed;
                 ballInHandController.OnBallInHandConfirmed += HandleBallInHandConfirmed;
+                ballInHandController.OnBallInHandMoved -= HandleBallInHandMoved;
+                ballInHandController.OnBallInHandMoved += HandleBallInHandMoved;
                 ballInHandController.InputBlockedPredicate = () => IsOpponentTurn() || Skills.SkillMatchController.IsGameplayInputLocked;
             }
 
@@ -288,6 +308,7 @@ namespace Game.Billiards.Input
         {
             Skills.SkillMatchController.Instance?.NotifyTurnChangedImmediate(newPlayerIndex);
 
+            turnAimMouseDeltaAccum = 0f;
             isShotInProgress = false;
             if (IsBreakTurn())
             {
@@ -337,6 +358,7 @@ namespace Game.Billiards.Input
 
         private void HandleBallInHandConfirmed(Vector3 confirmedPos)
         {
+            NotifyLocalTurnActivity();
             if (cueController != null && !IsOpponentTurn())
             {
                 cueController.SetAimingState(true);
@@ -363,6 +385,10 @@ namespace Game.Billiards.Input
         public void SetCueContact(Vector2 contact)
         {
             cueContact01 = Vector2.ClampMagnitude(contact, 1f);
+            if (cueContact01.sqrMagnitude > 0.0001f)
+            {
+                NotifyLocalTurnActivity();
+            }
         }
 
         public void ResetCueContact()
@@ -384,6 +410,7 @@ namespace Game.Billiards.Input
             calledBallNumber = ballNumber;
             calledPocketId = pocketId;
             calledSafety = false;
+            NotifyLocalTurnActivity();
             OnCallShotChanged?.Invoke(calledBallNumber, calledPocketId, calledSafety);
         }
 
@@ -395,6 +422,7 @@ namespace Game.Billiards.Input
                 calledBallNumber = -1;
                 calledPocketId = -1;
             }
+            NotifyLocalTurnActivity();
             OnCallShotChanged?.Invoke(calledBallNumber, calledPocketId, calledSafety);
         }
 
@@ -563,6 +591,11 @@ namespace Game.Billiards.Input
             if (!UI.CueBallSpinWidgetUI.IsHovered && (Mathf.Abs(mouseX) > 0.0001f || Mathf.Abs(mouseY) > 0.0001f))
             {
                 overheadReticle = ClampToTable(overheadReticle + new Vector3(mouseX, 0f, mouseY) * overheadReticleSpeed, cuePos.y);
+                turnAimMouseDeltaAccum += Mathf.Abs(mouseX) + Mathf.Abs(mouseY);
+                if (turnAimMouseDeltaAccum >= 0.35f)
+                {
+                    NotifyLocalTurnActivity();
+                }
             }
 
             Vector3 to = overheadReticle - cuePos;
@@ -593,6 +626,7 @@ namespace Game.Billiards.Input
             if (UnityEngine.Input.GetKeyDown(KeyCode.Return) || UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter))
             {
                 isBreakPlacementConfirmed = true;
+                NotifyLocalTurnActivity();
                 ballInHandController.ConfirmBreakKitchenPlacement();
                 OnBreakPlacementConfirmed?.Invoke();
                 return;
@@ -609,6 +643,7 @@ namespace Game.Billiards.Input
             {
                 if (ballInHandController.TranslateCueBallInKitchen(h, v, Time.deltaTime))
                 {
+                    NotifyLocalTurnActivity();
                     if (cueController != null && cameraDirector != null)
                     {
                         cueController.UpdateAim(cameraDirector.AimDirection, currentPower01);
@@ -632,6 +667,11 @@ namespace Game.Billiards.Input
                 {
                     cameraDirector.RotateAim(mouseX, mouseY);
                 }
+                turnAimMouseDeltaAccum += Mathf.Abs(mouseX) + Mathf.Abs(mouseY);
+                if (turnAimMouseDeltaAccum >= 0.35f)
+                {
+                    NotifyLocalTurnActivity();
+                }
             }
 
             // Cập nhật vị trí gậy cơ bám theo hướng ngắm của camera
@@ -648,6 +688,7 @@ namespace Game.Billiards.Input
             if (Mathf.Abs(scroll) > 0.001f)
             {
                 currentPower01 = Mathf.Clamp(currentPower01 + (Mathf.Sign(scroll) * powerScrollStep), minPower01, 1.0f);
+                NotifyLocalTurnActivity();
                 OnPowerChanged?.Invoke(currentPower01);
 
                 if (cueController != null && cameraDirector != null)
@@ -707,6 +748,7 @@ namespace Game.Billiards.Input
         private void ExecutePlayerShot()
         {
             isShotInProgress = true;
+            NotifyLocalTurnActivity();
             if (ballInHandController != null)
             {
                 ballInHandController.SetBreakPlacementVisuals(false);
@@ -782,7 +824,13 @@ namespace Game.Billiards.Input
         public void HandleAllBallsSettled()
         {
             // Client online đang chờ kết quả chính thức từ Master (cú đánh dự đoán cục bộ): không mở khóa ngắm sớm
-            var netMgr = FindObjectOfType<Network.NetworkMatchManager>();
+            if (networkMatchManager == null)
+            {
+                networkMatchManager = Network.NetworkMatchManager.Instance != null
+                    ? Network.NetworkMatchManager.Instance
+                    : FindObjectOfType<Network.NetworkMatchManager>();
+            }
+            var netMgr = networkMatchManager;
             if (netMgr != null && netMgr.IsOnlineMatch && netMgr.AwaitingMasterResult) return;
 
             isShotInProgress = false;

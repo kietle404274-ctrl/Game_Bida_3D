@@ -61,6 +61,11 @@ namespace AKStudioArt.BilliardsRoom
             if (shadowInstance == null) return;
 
             Vector3 currentPos = transform.position;
+            if (!forcePositionUpdate && shadowInstance.activeSelf && (currentPos - lastBallPosition).sqrMagnitude <= 1e-8f)
+            {
+                return;
+            }
+
             bool shouldBeVisible = gameObject.activeInHierarchy
                                    && transform.localScale.sqrMagnitude > 1e-6f
                                    && currentPos.y > 0f;

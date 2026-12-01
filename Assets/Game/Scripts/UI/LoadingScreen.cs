@@ -179,11 +179,13 @@ namespace Game.Billiards.UI
 
         private void BuildLobbyHeader(Transform root, bool vi)
         {
-            Text t = LoadingUiKit.NewText(root, "Title", vi ? "ĐANG VỀ SẢNH" : "RETURNING TO LOBBY", 64, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-            LoadingUiKit.PlaceCenter(t.rectTransform, new Vector2(0f, 60f), new Vector2(1400f, 90f));
+            BrandLogoUI.Create(root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 155f), new Vector2(920f, 196f));
+
+            Text t = LoadingUiKit.NewText(root, "Title", vi ? "ĐANG VỀ SẢNH" : "RETURNING TO LOBBY", 44, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            LoadingUiKit.PlaceCenter(t.rectTransform, new Vector2(0f, -8f), new Vector2(1400f, 68f));
             t.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(3f, -3f);
             Image line = LoadingUiKit.NewImage(root, "GoldLine", null, Gold);
-            LoadingUiKit.PlaceCenter(line.rectTransform, new Vector2(0f, 10f), new Vector2(180f, 4f));
+            LoadingUiKit.PlaceCenter(line.rectTransform, new Vector2(0f, -48f), new Vector2(180f, 4f));
         }
 
         private void BuildMatchHeaderAndCards(Transform root, bool vi)

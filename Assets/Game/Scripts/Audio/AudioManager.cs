@@ -36,6 +36,7 @@ namespace Game.Billiards.Audio
         private readonly float[] musicProbeBuf = new float[128];
 
         private float lastButtonClickTime = -1f;
+        private bool autoClickedInCurrentPress = false;
         private static readonly List<RaycastResult> raycastResults = new List<RaycastResult>();
 
         public float MasterVolume => masterVolume;
@@ -103,7 +104,38 @@ namespace Game.Billiards.Audio
 
             InitializeAudioSources();
             LoadVolumeSettings();
-            PlayMusic();
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+            if (IsGameplayScene())
+            {
+                StopMusic();
+            }
+            else
+            {
+                PlayMusic();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+        }
+
+        private static bool IsGameplayScene()
+        {
+            return UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Gameplay";
+        }
+
+        private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            if (scene.name == "Gameplay")
+            {
+                StopMusic();
+            }
+            else if (scene.name == "Lobby")
+            {
+                PlayMusic();
+            }
         }
 
         private void InitializeAudioSources()
@@ -164,9 +196,18 @@ namespace Game.Billiards.Audio
                 sfxImpulseEnvelope = Mathf.MoveTowards(sfxImpulseEnvelope, 0f, Time.unscaledDeltaTime * 4.2f);
             }
 
+            // Reset cờ khóa chống phát đúp tiếng click khi chu kỳ nhấn-nhả chuột đã hoàn tất hoàn toàn
+            if (!UnityEngine.Input.GetMouseButton(0)
+                && !UnityEngine.Input.GetMouseButtonDown(0)
+                && !UnityEngine.Input.GetMouseButtonUp(0))
+            {
+                autoClickedInCurrentPress = false;
+            }
+
             // Tự động phát âm thanh khi click vào bất kỳ nút bấm UI nào (Button, Toggle)
             if (UnityEngine.Input.GetMouseButtonDown(0))
             {
+                autoClickedInCurrentPress = false;
                 var es = EventSystem.current;
                 if (es != null)
                 {
@@ -187,7 +228,8 @@ namespace Game.Billiards.Audio
                                 && sel.name != "ZoomDim"
                                 && !sel.name.StartsWith("BtnPreview"))
                             {
-                                PlayButtonClick();
+                                PlayButtonClickInternal();
+                                autoClickedInCurrentPress = true;
                             }
                             break;
                         }
@@ -198,6 +240,11 @@ namespace Game.Billiards.Audio
 
         public void PlayMusic(AudioClip clip = null)
         {
+            if (IsGameplayScene())
+            {
+                StopMusic();
+                return;
+            }
             if (audioLibrary == null)
             {
                 audioLibrary = Resources.Load<AudioLibrary>("DefaultAudioLibrary");
@@ -541,6 +588,14 @@ namespace Game.Billiards.Audio
                 audioLibrary = Resources.Load<AudioLibrary>("DefaultAudioLibrary");
             }
 
+            if (cachedRackWinClip == null && audioLibrary != null)
+            {
+                AudioClip libClip = audioLibrary.RackWinClip;
+                if (libClip != null && !libClip.name.Contains("Ngon_Thi"))
+                {
+                    cachedRackWinClip = libClip;
+                }
+            }
             if (cachedRackWinClip == null)
             {
                 cachedRackWinClip = Resources.Load<AudioClip>("Audio/Tieng_Vo_Tay_1");
@@ -549,15 +604,7 @@ namespace Game.Billiards.Audio
             AudioClip clip = cachedRackWinClip;
             if (clip == null && audioLibrary != null)
             {
-                AudioClip libClip = audioLibrary.RackWinClip;
-                if (libClip != null && !libClip.name.Contains("Ngon_Thi"))
-                {
-                    clip = libClip;
-                }
-                else
-                {
-                    clip = audioLibrary.WinFanfareClip;
-                }
+                clip = audioLibrary.WinFanfareClip;
             }
             if (clip == null) return;
 
@@ -579,6 +626,14 @@ namespace Game.Billiards.Audio
                 audioLibrary = Resources.Load<AudioLibrary>("DefaultAudioLibrary");
             }
 
+            if (cachedRackLoseClip == null && audioLibrary != null)
+            {
+                AudioClip libClip = audioLibrary.RackLoseClip;
+                if (libClip != null && !libClip.name.Contains("Meo_Khoc"))
+                {
+                    cachedRackLoseClip = libClip;
+                }
+            }
             if (cachedRackLoseClip == null)
             {
                 cachedRackLoseClip = Resources.Load<AudioClip>("Audio/Tieng_Thua_Game");
@@ -587,15 +642,7 @@ namespace Game.Billiards.Audio
             AudioClip clip = cachedRackLoseClip;
             if (clip == null && audioLibrary != null)
             {
-                AudioClip libClip = audioLibrary.RackLoseClip;
-                if (libClip != null && !libClip.name.Contains("Meo_Khoc"))
-                {
-                    clip = libClip;
-                }
-                else
-                {
-                    clip = audioLibrary.FoulClip;
-                }
+                clip = audioLibrary.FoulClip;
             }
             if (clip == null) return;
 
@@ -702,7 +749,15 @@ namespace Game.Billiards.Audio
 
         public void PlayButtonClick()
         {
-            if (Time.unscaledTime - lastButtonClickTime < 0.04f) return;
+            // Nếu cú nhấn chuột hiện tại đã được phát tiếng tự động lúc MouseDown trên Button/Toggle,
+            // bỏ qua lời gọi thủ công trùng lặp lúc MouseUp (onClick / onValueChanged).
+            if (autoClickedInCurrentPress) return;
+            PlayButtonClickInternal();
+        }
+
+        private void PlayButtonClickInternal()
+        {
+            if (Time.unscaledTime - lastButtonClickTime < 0.06f) return;
             lastButtonClickTime = Time.unscaledTime;
 
             if (audioLibrary == null || audioLibrary.ButtonClickClip == null) return;

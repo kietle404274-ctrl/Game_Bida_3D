@@ -40,13 +40,7 @@ namespace Game.Billiards.Editor
             lcRt.anchorMax = new Vector2(0.5f, 0.5f);
             lcRt.sizeDelta = new Vector2(750f, 400f);
 
-            Text logoText = UIBuilderUtilities.CreateText(logoCard.transform, "LogoTitle", "🎱 CƠ THỦ ĐẠI CHIẾN", 50, UIBuilderUtilities.ColorAccentGold, TextAnchor.MiddleCenter, FontStyle.Bold);
-            logoText.rectTransform.anchoredPosition = new Vector2(0f, 90f);
-            logoText.rectTransform.sizeDelta = new Vector2(700f, 65f);
-
-            Text subTitle = UIBuilderUtilities.CreateText(logoCard.transform, "SubTitle", "", 18, UIBuilderUtilities.ColorAccentCyan, TextAnchor.MiddleCenter, FontStyle.Normal);
-            subTitle.rectTransform.anchoredPosition = new Vector2(0f, 35f);
-            subTitle.rectTransform.sizeDelta = new Vector2(700f, 30f);
+            UI.BrandLogoUI.Create(logoCard.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 82f), new Vector2(680f, 145f));
 
             // Divider Line
             GameObject divider = UIBuilderUtilities.CreatePanel(logoCard.transform, "Divider", UIBuilderUtilities.ButtonSprite, new Color(0.2f, 0.4f, 0.6f, 0.5f));

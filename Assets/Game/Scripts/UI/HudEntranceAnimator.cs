@@ -72,6 +72,7 @@ namespace Game.Billiards.UI
             CueElevationSelector.EnsureBuilt();
             var chatUi = OnlineChatUI.Ensure(hud);
             var emojiUi = OnlineEmojiController.Ensure(hud);
+            NetworkStatusIndicatorUI.Ensure(hud);
             Canvas.ForceUpdateCanvases();
 
             // Thanh tên / tỉ số phía trên: trượt xuống (lấy cả khung TopHUDBar để các viền Border & TurnHighlight trượt cùng thẻ người chơi)

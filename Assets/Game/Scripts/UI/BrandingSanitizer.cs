@@ -32,6 +32,16 @@ namespace Game.Billiards.UI
                 {
                     t.text = string.Empty;
                     t.gameObject.SetActive(false);
+                    continue;
+                }
+
+                if (t.text.IndexOf("WPA", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    t.text = t.text
+                        .Replace("WPA 8-BALL QUỐC TẾ", "BIDA 8 BI CHUẨN QUỐC TẾ")
+                        .Replace("WPA 8-BALL", "BIDA 8 BI QUỐC TẾ")
+                        .Replace("WPA 8-Ball", "8 Bi Quốc Tế")
+                        .Replace("WPA", "Quốc Tế");
                 }
             }
         }

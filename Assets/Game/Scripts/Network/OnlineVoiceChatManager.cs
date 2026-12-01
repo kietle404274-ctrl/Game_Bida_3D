@@ -1,24 +1,29 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Photon.Pun;
+using Photon.Realtime;
+using Photon.Voice;
+using Photon.Voice.PUN;
+using Photon.Voice.Unity;
+using Photon.Voice.Unity.UtilityScripts;
+using POpusCodec.Enums;
 using Game.Billiards.Audio;
-using Game.Billiards.Core;
 
 namespace Game.Billiards.Network
 {
     /// <summary>
-    /// Hệ thống Đàm thoại Giọng nói Thời gian thực (Realtime Voice Chat) cho chế độ Online PvP:
-    /// - Tự động tương thích mọi thiết bị Microphone trên Windows (ưu tiên Mic vật lý, tự động chuyển đổi nếu thiết bị đầu tiên bị câm,
-    ///   tự nhận diện tần số phần cứng 8kHz/16kHz/44.1kHz/48kHz qua Microphone.GetDeviceCaps và lấy mẫu xuống 8000 Hz chuẩn thoại).
-    /// - Luôn hoạt động ngay cả khi cửa sổ game chạy nền (Application.runInBackground = true) để test 2 cửa sổ trên 1 máy
-    ///   hoặc vừa chơi vừa alt-tab vẫn nghe/nói bình thường.
-    /// - Hiệu chỉnh chuẩn xác theo thông số phần cứng thực tế (BaseVadRmsThreshold = 0.0045f chặn 100% tiếng quạt 0.0022f,
-    ///   AGC tự nhiên 0.75x - 2.60x không bao giờ phóng đại tiếng ồn hay gây vỡ tiếng).
-    /// - Phát âm thanh trực tiếp trên luồng Audio Thread qua OnAudioFilterRead (gói 50ms + đệm chống giật 75ms)
-    ///   đảm bảo âm thanh phát ra loa liền mạch, không bị ngắt quãng hay nghẽn bộ đệm FMOD.
+    /// Hệ thống Đàm thoại Giọng nói Thời gian thực (Realtime Voice Chat) cho chế độ Online PvP
+    /// vận hành trên lõi Photon Voice 2 (Opus Fullband 48 kHz / 64 kbps + WebRTC Audio DSP):
+    /// - PunVoiceClient tự động kết nối cùng vùng (asia) và tự vào/rời phòng Voice tương ứng phòng đấu PUN ({RoomName}_voice_).
+    /// - Recorder thu âm qua chuẩn Native WASAPI (MicType.Photon + tự động dự phòng MicType.Unity),
+    ///   nén Opus 48 kHz / 64 kbps / khung 20 ms cho chất âm trong trẻo chuẩn Discord với độ trễ cực thấp.
+    /// - WebRtcAudioDsp tích hợp sẵn AEC3 (khử vọng âm loa/nhạc nền), HighPass, NoiseSuppression mức High
+    ///   (lọc tiếng quạt gió/phím/chuột), AGC + Limiter (tự cân bằng âm lượng không vỡ tiếng) và VAD.
+    /// - MicAmplifier + Speaker 2D gắn liền trực tiếp với thanh trượt Âm lượng Mic/Loa và phím tắt [M]/[N],
+    ///   đồng thời giữ nguyên 100% API công khai cho OnlineChatUI, PlayerPanelUI, SettingsUI và Auto-Ducking.
     /// </summary>
-    [RequireComponent(typeof(AudioSource))]
     public class OnlineVoiceChatManager : MonoBehaviour
     {
         public const string PrefsMicEnabled = "Voice_MicEnabled";
@@ -26,30 +31,10 @@ namespace Game.Billiards.Network
         public const string PrefsMicVolume = "Voice_MicVolume";
         public const string PrefsSpeakerVolume = "Voice_SpeakerVolume";
 
-        private const int NetworkSampleRate = 8000;
-        private const int NetworkChunkSamples = 400; // 50ms @ 8000Hz -> 400 bytes/gói (20 gói/giây, cực mượt)
-        private const int MicClipLengthSec = 2;
-        private const int RingBufferCapacity = NetworkSampleRate * 4; // 4 giây bộ đệm vòng
-        private const int JitterStartThreshold = 600; // Đệm 75ms trước khi bắt đầu phát câu nói mới để giảm độ trễ và chống hụt mẫu
-        private const int MaxStarvationSamples = 1600; // Cho phép chờ mạng trễ tới 200ms giữa câu nói mà không ngắt phát
-        private const int MaxLatencySamples = NetworkSampleRate; // Tối đa 1 giây trễ trước khi tua kịp thời gian thực
-
-        // Chuẩn hóa dải động & độ lợi giọng nói (Tránh tuyệt đối hiện tượng khuếch đại quá mức gây rè / vỡ tiếng):
-        // - TargetSpeechRms = 0.18f giữ đỉnh sóng giọng nói tự nhiên ở vùng 0.55f .. 0.80f (không bao giờ chạm trần ±1.0f)
-        // - VadHangoverDuration = 0.52f giữ cổng truyền mở liên tục qua mọi phụ âm và nhịp lấy hơi trong câu nói dài
-        private const float BaseVadRmsThreshold = 0.0038f;
-        private const float TargetSpeechRms = 0.18f;
-        private const float MinAgcGain = 0.85f;
-        private const float MaxAgcGain = 4.20f;
-        private const float DefaultAgcGain = 1.85f;
-        private const float MicPreAmpBoost = 1.00f;
-        private const float VadHangoverDuration = 0.52f;
-        private const float EchoGuardDuration = 0.18f;
-        private const float PostSpeechEchoCooldown = 0.12f;
-        private const int SubFrameSamples = 40; // 5ms @ 8000 Hz (10 khung con trong mỗi gói 50ms)
-        private const int NoiseHistorySize = 16; // Cửa sổ trượt 800ms theo dõi nền tiếng quạt tĩnh
-        private const int MuLawBias = 0x84;
-        private const int MuLawClip = 32635;
+        private const int OpusBitrateBps = 64000;          // 64 kbps Opus Fullband (chuẩn Discord)
+        private const int SpeakerPlayDelayMs = 120;        // Jitter buffer thích ứng 120 ms mượt mà, độ trễ thấp
+        private const int VoiceDetectionDelayMs = 450;     // Giữ cổng truyền 450 ms giữa các âm tiết để không hụt chữ
+        private const float VoiceDetectionThreshold = 0.008f;
 
         public static OnlineVoiceChatManager Instance { get; private set; }
 
@@ -57,82 +42,25 @@ namespace Game.Billiards.Network
         public event Action OnVoiceSettingsChanged;
 
         private NetworkMatchManager networkMatchManager;
-        private AudioSource playbackSource;
-        private AudioClip dummyCarrierClip;
+        private PunVoiceClient punVoiceClient;
+        private Recorder voiceRecorder;
+        private WebRtcAudioDsp webRtcDsp;
+        private MicAmplifier micAmplifier;
+        private AudioChangesHandler audioChangesHandler;
+        private GameObject speakerTemplateGo;
 
-        // Trạng thái thiết bị Microphone phần cứng
-        private AudioClip micClip;
+        private readonly List<Speaker> activeSpeakers = new List<Speaker>();
+        private readonly HashSet<RemoteVoiceLink> subscribedRemoteVoices = new HashSet<RemoteVoiceLink>();
+
         private string[] cachedMicDevices = Array.Empty<string>();
         private float nextMicDevicesRefreshTime = -10f;
-        private string activeMicDevice;
-        private int currentMicDeviceIndex = -1;
-        private int micHardwareRate = 16000;
-        private int micClipTotalSamples = 32000;
-        private int micCaptureChunkSamples = 800;
-        private bool isRecordingMic;
-        private int lastMicReadPos;
-        private int lastObservedMicPos = -1;
-        private float lastMicAdvanceTime;
-
-        private float[] rawHardwareCaptureBuf = new float[4800];
-        private readonly float[] resampled8kBuf = new float[NetworkChunkSamples];
-        private readonly float[] pitchBandBuf = new float[NetworkChunkSamples];
-        private readonly byte[] encodeByteBuf = new byte[NetworkChunkSamples];
-        private readonly byte[] lookaheadEncodeBuf = new byte[NetworkChunkSamples];
-        private bool hasLookaheadPacket;
-        private float lookaheadLevel01;
-        private int consecutiveVoicedFrames;
-
-        // Trạng thái chuỗi DSP:
-        // - Lọc thông cao 120 Hz cắt tiếng ù quạt + Lọc thông thấp 3400 Hz + Nhấn độ rõ giọng nói (1.2-2.8 kHz)
-        // - Tự tương quan chu kỳ dây thanh quản (Pitch Autocorrelation 85-400 Hz) trên dải 120-3400 Hz
-        // - Lookahead 2 khung (100ms) chặn đứng 100% tiếng gõ bàn & click chuột
-        private float hp1PrevIn, hp1PrevOut;
-        private float hp2PrevIn, hp2PrevOut;
-        private float lpPrevOut;
-        private float presPrevIn, presPrevOut;
-        private float adaptiveNoiseFloor = 0.0020f;
-        private readonly float[] recentRmsHistory = new float[NoiseHistorySize];
-        private int rmsHistoryWriteIdx;
-        private int rmsHistoryCount;
-        private float currentNoiseGate;
-        private float currentAgcGain = DefaultAgcGain;
-        private float echoHoldUntil = -10f;
-        private float postSpeechCooldownUntil = -10f;
-        private float lastPacketSentTime = -10f;
-        private float selfEchoEnvelope;
-        private bool wasTransmittingLastFrame;
-
-        // Thống kê chẩn đoán định kỳ mỗi 3 giây
-        private float nextDiagnosticLogTime;
-        private float diagMaxRawPeak;
-        private float diagMaxVoiceRms;
-        private float diagMaxPitch;
-        private int diagSentPackets;
-        private int diagRecvPackets;
-
-        // Bộ đệm vòng (Thread-Safe PCM Ring Buffer @ 8000 Hz) dùng cho luồng âm thanh OnAudioFilterRead
-        private readonly object ringLock = new object();
-        private readonly float[] pcmRingBuffer = new float[RingBufferCapacity];
-        private int ringWriteIndex;
-        private int ringReadIndex;
-        private int ringAvailableSamples;
-        private float resampleFracPhase;
-        private float prevReadSample;
-        private float currReadSample;
-        private bool jitterBuffering = true;
-        private int starvationSampleCount;
-        private int outputSampleRate = 48000;
-        private volatile float threadOutputGain = 1.15f;
-        private volatile bool threadSpeakerActive = true;
-        private volatile bool tailDrainReady = false;
-        private float reconLp1;
-        private float reconLp2;
-
-        private float lastPacketReceiveTime = -10f;
-        private float vadHangoverUntil = -10f;
-        private float nextStateSyncTime;
-        private float currentDuckingFactor;
+        private float nextBindRetryTime = 0f;
+        private float nextStateSyncTime = 0f;
+        private float nextDiagnosticLogTime = 0f;
+        private float currentDuckingFactor = 0f;
+        private float leftRoomAtTime = -1f;
+        private bool wasOnlineLastFrame = false;
+        private bool isQuitting = false;
 
         private bool isMicEnabled = true;
         private bool isSpeakerEnabled = true;
@@ -146,8 +74,13 @@ namespace Game.Billiards.Network
         private float localVoiceLevel01;
         private float remoteVoiceLevel01;
         private float remoteTargetLevel01;
+        private float lastRemoteFrameTime = -10f;
         private float simulatedLocalLevel01;
         private float simulatedRemoteLevel01;
+
+        // Cập nhật an toàn đa luồng từ callback giải mã Opus của RemoteVoiceLink
+        private volatile float pendingRemoteLevel01;
+        private volatile bool hasPendingRemoteFrame;
 
         public bool IsMicEnabled => isMicEnabled;
         public bool IsSpeakerEnabled => isSpeakerEnabled;
@@ -159,18 +92,10 @@ namespace Game.Billiards.Network
         public int RemoteAvatarIndex => remoteAvatarIndex;
         public bool HasMicrophoneDevice => GetCachedMicrophoneDevices().Length > 0;
 
-        private string[] GetCachedMicrophoneDevices(bool forceRefresh = false)
-        {
-            if (forceRefresh || cachedMicDevices == null || (!isRecordingMic && Time.unscaledTime >= nextMicDevicesRefreshTime))
-            {
-                nextMicDevicesRefreshTime = Time.unscaledTime + 5.0f;
-                cachedMicDevices = Microphone.devices ?? Array.Empty<string>();
-            }
-            return cachedMicDevices;
-        }
-
         /// <summary>Biên độ giọng nói của người chơi cục bộ (0..1) để điều khiển icon Mic nhấp nháy lên xuống.</summary>
-        public float LocalVoiceLevel01 => isMicEnabled ? Mathf.Clamp01(Mathf.Max(localVoiceLevel01, simulatedLocalLevel01)) : 0f;
+        public float LocalVoiceLevel01 => isMicEnabled
+            ? Mathf.Clamp01(Mathf.Max(localVoiceLevel01, simulatedLocalLevel01))
+            : 0f;
 
         /// <summary>Biên độ giọng nói của đối thủ (0..1) để điều khiển icon Mic của đối thủ nhấp nháy lên xuống.</summary>
         public float RemoteVoiceLevel01 => (remoteMicEnabled && isSpeakerEnabled)
@@ -216,18 +141,22 @@ namespace Game.Billiards.Network
                 return;
             }
             Instance = this;
+            if (transform.parent != null) transform.SetParent(null);
+            DontDestroyOnLoad(gameObject);
 
-            // Bắt buộc chạy nền để khi mở 2 cửa sổ test hoặc alt-tab vẫn thu/phát âm thanh bình thường
+            // Chạy nền để vừa Alt-Tab hoặc mở 2 cửa sổ test trên 1 máy vẫn thu/phát ổn định
             Application.runInBackground = true;
             AudioListener.pause = false;
 #if UNITY_EDITOR
             UnityEditor.EditorUtility.audioMasterMute = false;
 #endif
-            outputSampleRate = Mathf.Max(8000, AudioSettings.outputSampleRate);
 
             LoadSettings();
-            SetupPlaybackAudioSource();
+            SetupPhotonVoice();
             BindNetworkManager();
+
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
         private void OnEnable()
@@ -237,28 +166,265 @@ namespace Game.Billiards.Network
 #if UNITY_EDITOR
             UnityEditor.EditorUtility.audioMasterMute = false;
 #endif
-            outputSampleRate = Mathf.Max(8000, AudioSettings.outputSampleRate);
             BindNetworkManager();
-            if (IsOnlineVoiceActive() && playbackSource != null && !playbackSource.isPlaying)
-            {
-                playbackSource.Play();
-            }
+            SyncRecorderAndAmplifier();
+            ApplySpeakerVolumeToAll();
+        }
+
+        private void OnApplicationQuit()
+        {
+            isQuitting = true;
         }
 
         private void OnDestroy()
         {
-            StopMicrophoneCapture();
+            SceneManager.sceneLoaded -= OnSceneLoaded;
             UnbindNetworkManager();
-            if (AudioManager.Instance != null)
+
+            if (!isQuitting)
             {
-                AudioManager.Instance.SetVoiceDuckingFactor(0f);
+                if (punVoiceClient != null)
+                {
+                    punVoiceClient.SpeakerLinked -= HandleSpeakerLinked;
+                    punVoiceClient.RemoteVoiceAdded -= HandleRemoteVoiceAdded;
+                    if (voiceRecorder != null)
+                    {
+                        punVoiceClient.RemoveRecorder(voiceRecorder);
+                    }
+                }
+
+                foreach (var link in subscribedRemoteVoices)
+                {
+                    if (link != null)
+                    {
+                        link.FloatFrameDecoded -= OnRemoteFloatFrameDecoded;
+                    }
+                }
+                subscribedRemoteVoices.Clear();
+                activeSpeakers.Clear();
+
+                if (AudioManager.Instance != null)
+                {
+                    AudioManager.Instance.SetVoiceDuckingFactor(0f);
+                }
             }
-            if (dummyCarrierClip != null)
-            {
-                Destroy(dummyCarrierClip);
-                dummyCarrierClip = null;
-            }
+
             if (Instance == this) Instance = null;
+        }
+
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            networkMatchManager = null;
+            nextBindRetryTime = 0f;
+            BindNetworkManager();
+
+            // Gắn lại bộ thu tín hiệu loa (AudioOutCapture) cho WebRTC AEC3 trên AudioListener của scene mới
+            if (webRtcDsp != null && webRtcDsp.AEC)
+            {
+                webRtcDsp.AEC = false;
+                webRtcDsp.AEC = true;
+            }
+
+            ApplySpeakerVolumeToAll();
+        }
+
+        private void SetupPhotonVoice()
+        {
+            // 1. Tạo Template Speaker 2D (để ở trạng thái active để bản sao Instantiate chạy Update() ngay lập tức)
+            if (speakerTemplateGo == null)
+            {
+                speakerTemplateGo = new GameObject("VoiceSpeakerTemplate");
+                speakerTemplateGo.transform.SetParent(transform, false);
+
+                var src = speakerTemplateGo.AddComponent<AudioSource>();
+                ConfigureSpeakerAudioSource(src);
+
+                var templateSpeaker = speakerTemplateGo.AddComponent<Speaker>();
+                templateSpeaker.PlayDelay = SpeakerPlayDelayMs;
+                templateSpeaker.RestartOnDeviceChange = true;
+            }
+
+            // 2. Gắn hoặc tái sử dụng PunVoiceClient để tự động đồng bộ phòng Voice theo phòng PUN 2
+            punVoiceClient = GetComponent<PunVoiceClient>();
+            if (punVoiceClient == null)
+            {
+                var existingClient = FindObjectOfType<PunVoiceClient>();
+                if (existingClient != null && existingClient.gameObject != gameObject)
+                {
+                    punVoiceClient = existingClient;
+                }
+                else
+                {
+                    punVoiceClient = gameObject.AddComponent<PunVoiceClient>();
+                }
+            }
+
+            punVoiceClient.UsePunAppSettings = true;
+            punVoiceClient.UsePunAuthValues = true;
+            punVoiceClient.AutoConnectAndJoin = true;
+            punVoiceClient.ApplyDontDestroyOnLoad = true;
+            punVoiceClient.SpeakerPrefab = speakerTemplateGo;
+
+            punVoiceClient.SpeakerLinked -= HandleSpeakerLinked;
+            punVoiceClient.SpeakerLinked += HandleSpeakerLinked;
+            punVoiceClient.RemoteVoiceAdded -= HandleRemoteVoiceAdded;
+            punVoiceClient.RemoteVoiceAdded += HandleRemoteVoiceAdded;
+
+            // 3. Tạo đối tượng con chứa chuỗi thu âm: Recorder (Opus 48kHz/64kbps) -> WebRtcAudioDsp -> MicAmplifier
+            Transform recTf = transform.Find("PhotonVoiceRecorder");
+            GameObject recorderGo = recTf != null ? recTf.gameObject : new GameObject("PhotonVoiceRecorder");
+            recorderGo.transform.SetParent(transform, false);
+
+            voiceRecorder = recorderGo.GetComponent<Recorder>();
+            if (voiceRecorder == null) voiceRecorder = recorderGo.AddComponent<Recorder>();
+
+            voiceRecorder.SourceType = Recorder.InputSourceType.Microphone;
+            voiceRecorder.MicrophoneType = Recorder.MicType.Photon;          // Native Windows WASAPI AudioIn.dll
+            voiceRecorder.UseMicrophoneTypeFallback = true;                  // Tự chuyển sang Unity Mic nếu driver từ chối
+            voiceRecorder.SamplingRate = SamplingRate.Sampling48000;         // 48 kHz Fullband trong trẻo chuẩn Discord
+            voiceRecorder.FrameDuration = OpusCodec.FrameDuration.Frame20ms; // Khung 20 ms độ trễ cực thấp
+            voiceRecorder.Bitrate = OpusBitrateBps;                          // 64 kbps Opus
+            voiceRecorder.RecordWhenJoined = true;                           // Chỉ mở Mic khi ở trong phòng Online
+            voiceRecorder.RecordingEnabled = false;
+            voiceRecorder.TransmitEnabled = false;
+            voiceRecorder.StopRecordingWhenPaused = false;                   // Vẫn nói/nghe được khi Alt-Tab hoặc 2 cửa sổ
+            voiceRecorder.VoiceDetection = true;
+            voiceRecorder.VoiceDetectionThreshold = VoiceDetectionThreshold;
+            voiceRecorder.VoiceDetectionDelayMs = VoiceDetectionDelayMs;
+            voiceRecorder.UserData = null;                                   // Cho phép PunVoiceClient tự tạo Speaker 2D
+
+            // WebRTC Audio DSP phải nằm cùng GameObject với Recorder và được thêm trước AddRecorder
+            webRtcDsp = recorderGo.GetComponent<WebRtcAudioDsp>();
+            if (webRtcDsp == null) webRtcDsp = recorderGo.AddComponent<WebRtcAudioDsp>();
+
+            webRtcDsp.AEC = true;                                            // WebRTC AEC3 khử vọng loa + BGM/SFX
+            webRtcDsp.AecHighPass = true;
+            webRtcDsp.HighPass = true;                                       // Cắt tiếng ù điện 50/60Hz & gió trầm
+            webRtcDsp.NoiseSuppression = true;
+            webRtcDsp.NoiseSuppressionLevel = WebRTCAudioProcessor.NSLevel.High;
+            webRtcDsp.AGC = true;                                            // Tự cân bằng âm lượng giọng nói
+            webRtcDsp.AgcCompressionGain = 9;
+            webRtcDsp.AgcTargetLevel = 3;                                    // -3 dBFS rõ nét, không vỡ tiếng
+            webRtcDsp.AgcLimiter = true;
+            webRtcDsp.VAD = true;                                            // WebRTC VAD thông minh
+            webRtcDsp.VadLikelihood = WebRTCAudioProcessor.VADLikelihood.Moderate;
+            webRtcDsp.ReverseStreamDelayMs = 120;
+
+            // MicAmplifier chạy sau WebRTC DSP để thanh trượt MicVolume điều chỉnh độ lớn truyền đi mượt mà
+            micAmplifier = recorderGo.GetComponent<MicAmplifier>();
+            if (micAmplifier == null) micAmplifier = recorderGo.AddComponent<MicAmplifier>();
+            micAmplifier.AmplificationFactor = ComputeMicAmplification(micVolume);
+
+            // Tự động khởi động lại thu âm khi người chơi rút/cắm tai nghe hoặc đổi thiết bị mặc định Windows
+            audioChangesHandler = recorderGo.GetComponent<AudioChangesHandler>();
+            if (audioChangesHandler == null) audioChangesHandler = recorderGo.AddComponent<AudioChangesHandler>();
+            audioChangesHandler.HandleDeviceChange = true;
+
+            punVoiceClient.PrimaryRecorder = voiceRecorder;
+            punVoiceClient.AddRecorder(voiceRecorder);
+
+            SyncRecorderAndAmplifier();
+            Debug.Log("[OnlineVoiceChatManager] Đã khởi tạo Photon Voice 2 (Opus 48kHz / 64kbps / 20ms + WebRTC AEC3/NS/AGC/VAD).");
+        }
+
+        private static void ConfigureSpeakerAudioSource(AudioSource src)
+        {
+            if (src == null) return;
+            src.playOnAwake = false;
+            src.loop = true;
+            src.spatialBlend = 0f;         // 2D Stereo trong trẻo
+            src.priority = 64;             // Không tranh ưu tiên với nhạc nền BGM
+            src.bypassEffects = false;
+            src.bypassListenerEffects = true;
+            src.bypassReverbZones = true;
+            src.volume = 1.0f;
+            src.mute = false;
+        }
+
+        private void HandleRemoteVoiceAdded(RemoteVoiceLink remoteVoice)
+        {
+            if (remoteVoice == null) return;
+            if (subscribedRemoteVoices.Add(remoteVoice))
+            {
+                remoteVoice.FloatFrameDecoded += OnRemoteFloatFrameDecoded;
+                remoteVoice.RemoteVoiceRemoved += () =>
+                {
+                    remoteVoice.FloatFrameDecoded -= OnRemoteFloatFrameDecoded;
+                    subscribedRemoteVoices.Remove(remoteVoice);
+                };
+            }
+        }
+
+        private void HandleSpeakerLinked(Speaker speaker)
+        {
+            if (speaker == null) return;
+            if (!speaker.gameObject.activeSelf) speaker.gameObject.SetActive(true);
+
+            var src = speaker.GetComponent<AudioSource>();
+            ConfigureSpeakerAudioSource(src);
+
+            if (!activeSpeakers.Contains(speaker))
+            {
+                activeSpeakers.Add(speaker);
+            }
+
+            speaker.OnRemoteVoiceRemoveAction += HandleSpeakerRemoved;
+            ApplySpeakerVolumeToAll();
+
+            Debug.Log($"[OnlineVoiceChatManager] Đã kết nối Speaker cho luồng thoại đối thủ: {speaker.RemoteVoice}");
+        }
+
+        private void HandleSpeakerRemoved(Speaker speaker)
+        {
+            if (speaker != null)
+            {
+                speaker.OnRemoteVoiceRemoveAction -= HandleSpeakerRemoved;
+                activeSpeakers.Remove(speaker);
+            }
+        }
+
+        /// <summary>
+        /// Tính biên độ sóng âm thanh từ khung PCM đã giải mã Opus của đối thủ để điều khiển đèn nháy Mic đối thủ.
+        /// Thiết kế thread-safe hoàn toàn bằng trường volatile (không gọi Unity API trong callback này).
+        /// </summary>
+        private void OnRemoteFloatFrameDecoded(FrameOut<float> frame)
+        {
+            float[] buf = frame.Buf;
+            if (buf == null || buf.Length == 0) return;
+
+            int len = buf.Length;
+            int stride = len >= 256 ? 4 : 1;
+            float sumSq = 0f;
+            float peak = 0f;
+            int count = 0;
+
+            for (int i = 0; i < len; i += stride)
+            {
+                float s = buf[i];
+                float abs = s >= 0f ? s : -s;
+                if (abs > peak) peak = abs;
+                sumSq += s * s;
+                count++;
+            }
+
+            if (count <= 0) return;
+            float rms = (float)Math.Sqrt(sumSq / count);
+            float lvl = rms * 2.8f + peak * 0.45f;
+            if (lvl > 1f) lvl = 1f;
+            else if (lvl < 0f) lvl = 0f;
+
+            pendingRemoteLevel01 = lvl;
+            hasPendingRemoteFrame = true;
+        }
+
+        private string[] GetCachedMicrophoneDevices(bool forceRefresh = false)
+        {
+            if (forceRefresh || cachedMicDevices == null || Time.unscaledTime >= nextMicDevicesRefreshTime)
+            {
+                nextMicDevicesRefreshTime = Time.unscaledTime + 5.0f;
+                cachedMicDevices = Microphone.devices ?? Array.Empty<string>();
+            }
+            return cachedMicDevices;
         }
 
         public void LoadSettings()
@@ -267,7 +433,9 @@ namespace Game.Billiards.Network
             isSpeakerEnabled = PlayerPrefs.GetInt(PrefsSpeakerEnabled, 1) == 1;
             micVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefsMicVolume, 1.0f));
             speakerVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefsSpeakerVolume, 1.0f));
-            UpdatePlaybackVolume();
+
+            SyncRecorderAndAmplifier();
+            ApplySpeakerVolumeToAll();
         }
 
         public void SetMicEnabled(bool enabled)
@@ -280,9 +448,9 @@ namespace Game.Billiards.Network
             if (!isMicEnabled)
             {
                 localVoiceLevel01 = 0f;
-                StopMicrophoneCapture();
             }
 
+            SyncRecorderAndAmplifier();
             BroadcastLocalVoiceState();
             OnVoiceSettingsChanged?.Invoke();
         }
@@ -303,10 +471,9 @@ namespace Game.Billiards.Network
             {
                 remoteVoiceLevel01 = 0f;
                 remoteTargetLevel01 = 0f;
-                ClearPlaybackBuffer();
             }
 
-            UpdatePlaybackVolume();
+            ApplySpeakerVolumeToAll();
             BroadcastLocalVoiceState();
             OnVoiceSettingsChanged?.Invoke();
         }
@@ -328,6 +495,8 @@ namespace Game.Billiards.Network
             {
                 localVoiceLevel01 = 0f;
             }
+
+            SyncRecorderAndAmplifier();
             OnVoiceSettingsChanged?.Invoke();
         }
 
@@ -339,7 +508,7 @@ namespace Game.Billiards.Network
             PlayerPrefs.SetFloat(PrefsSpeakerVolume, speakerVolume);
             PlayerPrefs.Save();
 
-            UpdatePlaybackVolume();
+            ApplySpeakerVolumeToAll();
             OnVoiceSettingsChanged?.Invoke();
         }
 
@@ -351,65 +520,64 @@ namespace Game.Billiards.Network
             remoteSpeakerEnabled = remoteSpeakerOn;
         }
 
-        private void SetupPlaybackAudioSource()
+        private static float ComputeMicAmplification(float vol01)
         {
-            playbackSource = GetComponent<AudioSource>();
-            if (playbackSource == null) playbackSource = gameObject.AddComponent<AudioSource>();
-
-            playbackSource.playOnAwake = false;
-            playbackSource.loop = true;
-            playbackSource.spatialBlend = 0f; // 2D Stereo rõ nét
-            playbackSource.priority = 64; // Nhường ưu tiên cao nhất (0) cho nhạc nền BGM để không bao giờ gây nghẽn tiếng nhạc
-            // Quan trọng: PHẢI để bypassEffects = false để Unity gọi OnAudioFilterRead đều đặn khi đang trong phòng Online!
-            playbackSource.bypassEffects = false;
-            playbackSource.bypassListenerEffects = true;
-            playbackSource.bypassReverbZones = true;
-            playbackSource.volume = 1.0f;
-            playbackSource.mute = false;
-
-            // Tạo carrier clip tĩnh lặng hoàn toàn (0f) để không bao giờ phát ra tiếng rè/tẹt nếu FMOD bị trễ nhịp
-            if (dummyCarrierClip == null)
-            {
-                dummyCarrierClip = AudioClip.Create("VoiceCarrierClip", 1024, 1, outputSampleRate, false);
-                float[] carrier = new float[1024];
-                dummyCarrierClip.SetData(carrier, 0);
-            }
-
-            playbackSource.clip = dummyCarrierClip;
-            ClearPlaybackBuffer();
-            UpdatePlaybackVolume();
+            // WebRTC AGC đã chuẩn hóa giọng nói về -3 dBFS, nên 100% tương ứng hệ số 1.0f tự nhiên không vỡ tiếng
+            return Mathf.Clamp(vol01, 0f, 1.25f);
         }
 
-        private void UpdatePlaybackVolume()
+        private void SyncRecorderAndAmplifier()
+        {
+            bool online = IsOnlineVoiceActive();
+            bool wantTransmit = online && isMicEnabled && micVolume > 0.001f;
+
+            if (micAmplifier != null)
+            {
+                micAmplifier.AmplificationFactor = ComputeMicAmplification(micVolume);
+            }
+
+            if (voiceRecorder != null)
+            {
+                voiceRecorder.TransmitEnabled = wantTransmit;
+                // Đảm bảo bật ghi âm nếu đã vào phòng Voice nhưng Recorder chưa tự bật
+                if (wantTransmit
+                    && punVoiceClient != null
+                    && punVoiceClient.Client != null
+                    && punVoiceClient.Client.InRoom
+                    && !voiceRecorder.RecordingEnabled)
+                {
+                    voiceRecorder.RecordingEnabled = true;
+                }
+            }
+        }
+
+        private void ApplySpeakerVolumeToAll()
         {
             float master = AudioManager.Instance != null
                 ? AudioManager.Instance.MasterVolume
                 : PlayerPrefs.GetFloat("Volume_Master", 1.0f);
 
-            bool online = IsOnlineVoiceActive();
+            bool speakerActive = IsOnlineVoiceActive() && isSpeakerEnabled && speakerVolume > 0.001f;
             float effectiveMaster = Mathf.Max(master, 0.72f);
-            threadSpeakerActive = online && isSpeakerEnabled && speakerVolume > 0.001f;
-            threadOutputGain = threadSpeakerActive ? Mathf.Clamp(effectiveMaster * speakerVolume * 1.25f, 0f, 1.35f) : 0f;
+            float finalVolume = speakerActive ? Mathf.Clamp01(effectiveMaster * speakerVolume) : 0f;
 
-            if (playbackSource != null)
+            for (int i = activeSpeakers.Count - 1; i >= 0; i--)
             {
-                playbackSource.volume = 1.0f;
-                playbackSource.mute = !threadSpeakerActive;
-                if (online)
+                Speaker spk = activeSpeakers[i];
+                if (spk == null)
                 {
-                    if (!playbackSource.isPlaying && gameObject.activeInHierarchy)
-                    {
-                        playbackSource.Play();
-                    }
+                    activeSpeakers.RemoveAt(i);
+                    continue;
                 }
-                else if (playbackSource.isPlaying)
+
+                AudioSource src = spk.GetComponent<AudioSource>();
+                if (src != null)
                 {
-                    playbackSource.Pause();
+                    src.mute = !speakerActive;
+                    src.volume = finalVolume;
                 }
             }
         }
-
-        private float nextBindRetryTime = 0f;
 
         private void BindNetworkManager()
         {
@@ -421,9 +589,6 @@ namespace Game.Billiards.Network
             }
             if (networkMatchManager != null)
             {
-                networkMatchManager.OnVoiceDataReceived -= HandleVoiceDataReceived;
-                networkMatchManager.OnVoiceDataReceived += HandleVoiceDataReceived;
-
                 networkMatchManager.OnVoiceStateReceived -= HandleVoiceStateReceived;
                 networkMatchManager.OnVoiceStateReceived += HandleVoiceStateReceived;
             }
@@ -433,7 +598,6 @@ namespace Game.Billiards.Network
         {
             if (networkMatchManager != null)
             {
-                networkMatchManager.OnVoiceDataReceived -= HandleVoiceDataReceived;
                 networkMatchManager.OnVoiceStateReceived -= HandleVoiceStateReceived;
             }
         }
@@ -449,91 +613,123 @@ namespace Game.Billiards.Network
         private void Update()
         {
             bool online = IsOnlineVoiceActive();
+
             if (!online)
             {
-                if (isRecordingMic) StopMicrophoneCapture();
-                if (playbackSource != null && playbackSource.isPlaying)
+                if (wasOnlineLastFrame)
                 {
-                    playbackSource.Pause();
+                    wasOnlineLastFrame = false;
+                    leftRoomAtTime = Time.unscaledTime;
+                    remoteMicEnabled = true;
+                    remoteSpeakerEnabled = true;
+                    remoteAvatarIndex = -1;
                 }
-                threadSpeakerActive = false;
+
+                if (voiceRecorder != null)
+                {
+                    voiceRecorder.TransmitEnabled = false;
+                    if (voiceRecorder.RecordingEnabled)
+                    {
+                        voiceRecorder.RecordingEnabled = false;
+                    }
+                }
+
+                // Giải phóng slot CCU Photon Voice sau khi đã rời phòng đấu (không tốn CCU khi ở sảnh hoặc chơi với AI)
+                if (leftRoomAtTime > 0f
+                    && Time.unscaledTime - leftRoomAtTime > 1.5f
+                    && punVoiceClient != null
+                    && punVoiceClient.Client != null
+                    && punVoiceClient.Client.IsConnected
+                    && !punVoiceClient.Client.InRoom
+                    && punVoiceClient.ClientState == ClientState.ConnectedToMasterServer)
+                {
+                    leftRoomAtTime = -1f;
+                    punVoiceClient.Disconnect();
+                }
+
                 localVoiceLevel01 = 0f;
                 remoteVoiceLevel01 = 0f;
+                remoteTargetLevel01 = 0f;
+                hasPendingRemoteFrame = false;
+
                 if (currentDuckingFactor > 0f)
                 {
                     currentDuckingFactor = 0f;
                     if (AudioManager.Instance != null) AudioManager.Instance.SetVoiceDuckingFactor(0f);
                 }
+
+                ApplySpeakerVolumeToAll();
                 return;
             }
 
-            if (networkMatchManager == null) BindNetworkManager();
-            UpdatePlaybackVolume();
+            wasOnlineLastFrame = true;
+            leftRoomAtTime = -1f;
 
+            if (networkMatchManager == null) BindNetworkManager();
+
+            SyncRecorderAndAmplifier();
+            ApplySpeakerVolumeToAll();
+
+            // Đồng bộ trạng thái icon Bật/Tắt Mic & Loa cho đối thủ mỗi 2 giây
             if (Time.unscaledTime >= nextStateSyncTime)
             {
                 nextStateSyncTime = Time.unscaledTime + 2.0f;
                 BroadcastLocalVoiceState();
             }
 
-            // Đánh dấu cho phép xả nốt mẫu đuôi câu nói trong bộ đệm phát nếu đã quá 75ms không có gói mới tới
-            tailDrainReady = (Time.unscaledTime - lastPacketReceiveTime) > 0.075f;
-
-            // Chỉ gia hạn Echo Guard khi thực sự còn mẫu thoại của đối thủ đang chờ phát trong bộ đệm
-            bool hasActiveRemoteSamples;
-            lock (ringLock)
+            // 1. Cập nhật biên độ giọng nói cục bộ từ Photon Voice LevelMeter & trạng thái truyền thực tế
+            if (isMicEnabled && micVolume > 0.001f && voiceRecorder != null && voiceRecorder.IsCurrentlyTransmitting)
             {
-                hasActiveRemoteSamples = threadSpeakerActive && ringAvailableSamples > 0;
-            }
-            if (hasActiveRemoteSamples)
-            {
-                echoHoldUntil = Mathf.Max(echoHoldUntil, Time.unscaledTime + EchoGuardDuration);
-            }
-
-            // 1. Thu âm từ Microphone bất kể cửa sổ game đang active hay chạy nền
-            if (isMicEnabled && micVolume > 0.001f)
-            {
-                EnsureMicrophoneRecording();
-                ProcessMicrophoneCapture();
-
-                if (Time.unscaledTime >= nextDiagnosticLogTime)
-                {
-                    nextDiagnosticLogTime = Time.unscaledTime + 3.0f;
-                    if (diagSentPackets > 0 || diagRecvPackets > 0 || diagMaxRawPeak > 0.005f)
-                    {
-                        Debug.Log($"[OnlineVoiceChatManager] Mic='{activeMicDevice}' ({micHardwareRate}Hz) | RawPeak={diagMaxRawPeak:F4} | VoiceRMS={diagMaxVoiceRms:F4} | Floor={adaptiveNoiseFloor:F5} | Pitch={diagMaxPitch:F2} | Gain={currentAgcGain:F1}x | Sent={diagSentPackets} | Recv={diagRecvPackets}");
-                    }
-                    diagMaxRawPeak = 0f;
-                    diagMaxVoiceRms = 0f;
-                    diagMaxPitch = 0f;
-                    diagSentPackets = 0;
-                    diagRecvPackets = 0;
-                }
+                var meter = voiceRecorder.LevelMeter;
+                float peak = meter != null ? meter.CurrentPeakAmp : 0.25f;
+                float avg = meter != null ? meter.CurrentAvgAmp : 0.12f;
+                float targetLocal = Mathf.Clamp01(Mathf.Max(peak * 1.45f + avg * 1.20f, 0.14f) * Mathf.Max(micVolume, 0.25f));
+                float localSpeed = targetLocal > localVoiceLevel01 ? 26f : 10f;
+                localVoiceLevel01 = Mathf.MoveTowards(localVoiceLevel01, targetLocal, Time.unscaledDeltaTime * localSpeed);
             }
             else
             {
-                if (isRecordingMic) StopMicrophoneCapture();
-                hasLookaheadPacket = false;
-                consecutiveVoicedFrames = 0;
-                localVoiceLevel01 = Mathf.MoveTowards(localVoiceLevel01, 0f, Time.unscaledDeltaTime * 10f);
+                localVoiceLevel01 = Mathf.MoveTowards(localVoiceLevel01, 0f, Time.unscaledDeltaTime * 12f);
             }
 
-            // 2. Cập nhật biên độ hiển thị của giọng đối thủ
-            if (Time.unscaledTime - lastPacketReceiveTime > 0.16f)
+            // 2. Cập nhật biên độ giọng nói đối thủ từ khung Opus đã giải mã
+            if (hasPendingRemoteFrame)
+            {
+                hasPendingRemoteFrame = false;
+                float decodedLvl = pendingRemoteLevel01;
+                remoteTargetLevel01 = decodedLvl;
+                lastRemoteFrameTime = Time.unscaledTime;
+                if (decodedLvl > 0.03f && !remoteMicEnabled)
+                {
+                    remoteMicEnabled = true;
+                }
+            }
+
+            if (Time.unscaledTime - lastRemoteFrameTime > 0.18f)
             {
                 remoteTargetLevel01 = 0f;
             }
-            float remoteSpeed = remoteTargetLevel01 > remoteVoiceLevel01 ? 28f : 9f;
+            float remoteSpeed = remoteTargetLevel01 > remoteVoiceLevel01 ? 28f : 10f;
             remoteVoiceLevel01 = Mathf.MoveTowards(remoteVoiceLevel01, remoteTargetLevel01, Time.unscaledDeltaTime * remoteSpeed);
 
-            // 3. Auto-Ducking: tự động hạ nhỏ nhạc nền BGM/SFX khi bật Mic hoặc khi đang nói chuyện
+            // 3. Auto-Ducking: hạ nhẹ nhạc nền BGM/SFX khi bật Mic hoặc khi đang đàm thoại
             if (AudioManager.Instance != null)
             {
                 bool anyoneSpeaking = IsLocalSpeaking || IsRemoteSpeaking;
-                float targetDuck = anyoneSpeaking ? 1.0f : (isMicEnabled ? 0.65f : 0f);
+                float targetDuck = anyoneSpeaking ? 1.0f : (isMicEnabled ? 0.55f : 0f);
                 float duckSpeed = targetDuck > currentDuckingFactor ? 12f : 4f;
                 currentDuckingFactor = Mathf.MoveTowards(currentDuckingFactor, targetDuck, Time.unscaledDeltaTime * duckSpeed);
                 AudioManager.Instance.SetVoiceDuckingFactor(currentDuckingFactor);
+            }
+
+            // 4. Nhật ký chẩn đoán định kỳ mỗi 10 giây khi đang trong phòng Voice
+            if (Time.unscaledTime >= nextDiagnosticLogTime)
+            {
+                nextDiagnosticLogTime = Time.unscaledTime + 10.0f;
+                if (punVoiceClient != null && punVoiceClient.Client != null)
+                {
+                    Debug.Log($"[OnlineVoiceChatManager] PhotonVoice State={punVoiceClient.ClientState} | InRoom={punVoiceClient.Client.InRoom} | Rec={voiceRecorder != null && voiceRecorder.RecordingEnabled} | Tx={voiceRecorder != null && voiceRecorder.IsCurrentlyTransmitting} | Speakers={activeSpeakers.Count} | FpsRx={punVoiceClient.FramesReceivedPerSecond:F1} | Lost={punVoiceClient.FramesLostPercent:F1}%");
+                }
             }
         }
 
@@ -543,540 +739,6 @@ namespace Game.Billiards.Network
             {
                 networkMatchManager.SendVoiceState(isMicEnabled, isSpeakerEnabled);
             }
-        }
-
-        /// <summary>
-        /// Chọn thiết bị Microphone vật lý tốt nhất trên Windows (tránh Stereo Mix hoặc Virtual Cable bị câm).
-        /// </summary>
-        private int SelectBestInitialMicrophoneIndex(string[] devices)
-        {
-            if (devices == null || devices.Length == 0) return -1;
-            int bestIdx = 0;
-            int bestScore = int.MinValue;
-
-            for (int i = 0; i < devices.Length; i++)
-            {
-                string d = (devices[i] ?? string.Empty).ToLowerInvariant();
-                int score = 0;
-                if (d.Contains("microphone") || d.Contains("mic") || d.Contains("headset") || d.Contains("array"))
-                    score += 30;
-                if (d.Contains("usb") || d.Contains("realtek") || d.Contains("high definition"))
-                    score += 15;
-                if (d.Contains("stereo mix") || d.Contains("what u hear") || d.Contains("loopback"))
-                    score -= 100;
-                if (d.Contains("virtual") || d.Contains("steam") || d.Contains("oculus") || d.Contains("cable"))
-                    score -= 40;
-                if (i == 0)
-                    score += 5; // Ưu tiên nhẹ cho thiết bị mặc định của Windows nếu cùng điểm
-
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestIdx = i;
-                }
-            }
-            return bestIdx;
-        }
-
-        private void EnsureMicrophoneRecording()
-        {
-            // Kiểm tra nếu Microphone đang thu ổn định thì thoát ngay (KHÔNG gọi Microphone.devices mỗi frame để tránh nghẽn WASAPI)
-            if (isRecordingMic && micClip != null)
-            {
-                int pos = Microphone.GetPosition(activeMicDevice);
-                if (pos != lastObservedMicPos)
-                {
-                    lastObservedMicPos = pos;
-                    lastMicAdvanceTime = Time.unscaledTime;
-                    return;
-                }
-                if (Time.unscaledTime - lastMicAdvanceTime < 3.5f && Microphone.IsRecording(activeMicDevice))
-                {
-                    return;
-                }
-                StopMicrophoneCapture();
-            }
-
-            string[] devices = GetCachedMicrophoneDevices(forceRefresh: true);
-            if (devices == null || devices.Length == 0) return;
-
-            try
-            {
-                if (currentMicDeviceIndex < 0 || currentMicDeviceIndex >= devices.Length)
-                {
-                    currentMicDeviceIndex = SelectBestInitialMicrophoneIndex(devices);
-                }
-
-                activeMicDevice = devices[currentMicDeviceIndex];
-                Microphone.GetDeviceCaps(activeMicDevice, out int minFreq, out int maxFreq);
-
-                // Chọn tần số phần cứng tối ưu (ưu tiên 16000 Hz hoặc tần số chuẩn của driver)
-                if (minFreq == 0 && maxFreq == 0)
-                {
-                    micHardwareRate = 16000;
-                }
-                else
-                {
-                    int hi = maxFreq > 0 ? maxFreq : 48000;
-                    int lo = minFreq > 0 ? minFreq : 8000;
-                    micHardwareRate = Mathf.Clamp(16000, lo, hi);
-                }
-
-                micClipTotalSamples = micHardwareRate * MicClipLengthSec;
-                micCaptureChunkSamples = Mathf.Max(80, micHardwareRate / 20); // 50ms mỗi gói (20 gói/giây)
-                if (rawHardwareCaptureBuf.Length != micCaptureChunkSamples)
-                {
-                    rawHardwareCaptureBuf = new float[micCaptureChunkSamples];
-                }
-
-                micClip = Microphone.Start(activeMicDevice, true, MicClipLengthSec, micHardwareRate);
-                lastMicReadPos = 0;
-                lastObservedMicPos = -1;
-                lastMicAdvanceTime = Time.unscaledTime;
-                ResetFilterState();
-                isRecordingMic = micClip != null;
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[OnlineVoiceChatManager] Không thể khởi tạo Microphone: {e.Message}");
-                isRecordingMic = false;
-            }
-        }
-
-        private void ResetFilterState()
-        {
-            hp1PrevIn = hp1PrevOut = 0f;
-            hp2PrevIn = hp2PrevOut = 0f;
-            lpPrevOut = 0f;
-            presPrevIn = presPrevOut = 0f;
-            adaptiveNoiseFloor = 0.0020f;
-            Array.Clear(recentRmsHistory, 0, recentRmsHistory.Length);
-            rmsHistoryWriteIdx = 0;
-            rmsHistoryCount = 0;
-            currentNoiseGate = 0f;
-            currentAgcGain = DefaultAgcGain;
-            hasLookaheadPacket = false;
-            lookaheadLevel01 = 0f;
-            consecutiveVoicedFrames = 0;
-            selfEchoEnvelope = 0f;
-            wasTransmittingLastFrame = false;
-        }
-
-        private void StopMicrophoneCapture()
-        {
-            if (!isRecordingMic) return;
-            try
-            {
-                if (!string.IsNullOrEmpty(activeMicDevice) && Microphone.IsRecording(activeMicDevice))
-                {
-                    Microphone.End(activeMicDevice);
-                }
-            }
-            catch
-            {
-            }
-            isRecordingMic = false;
-            micClip = null;
-            lastMicReadPos = 0;
-        }
-
-        /// <summary>
-        /// Tính Hệ số Tự tương quan Chuẩn hóa (Normalized Pitch Autocorrelation) trên dải băng rộng 120-3400 Hz
-        /// (độ trễ 20..92 mẫu @ 8000 Hz tương ứng tần số thanh quản F0 = 87..400 Hz):
-        /// - Tiếng quạt gió băng rộng không có cấu trúc lược hài âm nên Pitch rất thấp (&lt; 0.24).
-        /// - Tiếng người nói có chuỗi hài âm F0, 2*F0, 3*F0 đồng pha nên Pitch cao (0.36 .. 0.88).
-        /// </summary>
-        private static float ComputePitchCorrelation(float[] bandBuf, int length)
-        {
-            const int minLag = 20; // ~400 Hz @ 8000 Hz
-            const int maxLag = 92; // ~87 Hz @ 8000 Hz
-            int startSample = maxLag;
-            if (length <= startSample + 32) return 0f;
-
-            float energy0 = 0f;
-            for (int i = startSample; i < length; i += 2)
-            {
-                float s = bandBuf[i];
-                energy0 += s * s;
-            }
-            if (energy0 < 1e-9f) return 0f;
-
-            float bestCorr = 0f;
-            for (int lag = minLag; lag <= maxLag; lag++)
-            {
-                float cross = 0f;
-                float energyLag = 0f;
-                for (int i = startSample; i < length; i += 2)
-                {
-                    float a = bandBuf[i];
-                    float b = bandBuf[i - lag];
-                    cross += a * b;
-                    energyLag += b * b;
-                }
-
-                if (cross > 0f && energyLag > 1e-9f)
-                {
-                    float corr = cross / Mathf.Sqrt(energy0 * energyLag);
-                    if (corr > bestCorr)
-                    {
-                        bestCorr = corr;
-                    }
-                }
-            }
-            return Mathf.Clamp01(bestCorr);
-        }
-
-        private void ProcessMicrophoneCapture()
-        {
-            if (!isRecordingMic || micClip == null) return;
-
-            int currentPos = Microphone.GetPosition(activeMicDevice);
-            if (currentPos < 0) return;
-
-            // Chỉ gia hạn khóa Mic (echoHoldUntil) khi thực sự còn mẫu thoại của đối thủ trong bộ đệm vòng
-            bool isSpeakerPlayingNow;
-            lock (ringLock)
-            {
-                isSpeakerPlayingNow = threadSpeakerActive && ringAvailableSamples > 0;
-            }
-            if (isSpeakerPlayingNow)
-            {
-                echoHoldUntil = Mathf.Max(echoHoldUntil, Time.unscaledTime + EchoGuardDuration);
-            }
-
-            // CHỐNG VỌNG ÂM LOA (Acoustic Echo Guard):
-            // Nếu loa đang phát giọng nói của đối thủ (hoặc trong 0.18s đuôi âm vang phòng sau khi loa vừa tắt),
-            // xả bỏ mẫu thu từ Mic để không thu ngược tiếng loa đối thủ.
-            if (Time.unscaledTime < echoHoldUntil)
-            {
-                lastMicReadPos = currentPos;
-                hasLookaheadPacket = false;
-                consecutiveVoicedFrames = 0;
-                currentNoiseGate = 0f;
-                localVoiceLevel01 = Mathf.MoveTowards(localVoiceLevel01, 0f, 0.5f);
-                return;
-            }
-
-            int available = currentPos - lastMicReadPos;
-            if (available < 0) available += micClipTotalSamples;
-
-            // Nếu bị trễ tích tụ quá 0.6 giây thì nhảy tới khung gần nhất
-            if (available > (micClipTotalSamples * 3) / 5)
-            {
-                lastMicReadPos = (currentPos - micCaptureChunkSamples + micClipTotalSamples) % micClipTotalSamples;
-                available = micCaptureChunkSamples;
-            }
-
-            // Tầng 1: Bộ lọc thông cao ~90 Hz (giữ trọn âm trầm ấm của giọng nói, chỉ cắt tiếng ù điện 50/60Hz & gió quạt trầm)
-            // kết hợp lọc thông thấp 3600 Hz và nhấn nhẹ dải rõ chữ (0.14f thay vì 0.40f để tránh chói/rè tần số cao)
-            const float hpAlpha = 0.935f;   // Cutoff ~88 Hz @ 8000 Hz
-            const float lpAlpha = 0.865f;   // Cutoff ~3600 Hz @ 8000 Hz
-            const float presAlpha = 0.550f; // Nhánh Presence nhẹ tôn độ rõ phụ âm
-
-            while (available >= micCaptureChunkSamples)
-            {
-                micClip.GetData(rawHardwareCaptureBuf, lastMicReadPos);
-                lastMicReadPos = (lastMicReadPos + micCaptureChunkSamples) % micClipTotalSamples;
-                available -= micCaptureChunkSamples;
-
-                float ratio = (float)micCaptureChunkSamples / NetworkChunkSamples;
-                float voiceBandSqSum = 0f;
-                float rawPeak = 0f;
-                float bandPeak = 0f;
-                int zeroCrossings = 0;
-                float prevVoiceSample = 0f;
-
-                for (int i = 0; i < NetworkChunkSamples; i++)
-                {
-                    int startIdx = Mathf.FloorToInt(i * ratio);
-                    int endIdx = Mathf.Min(micCaptureChunkSamples, Mathf.FloorToInt((i + 1) * ratio));
-                    if (endIdx <= startIdx) endIdx = Mathf.Min(micCaptureChunkSamples, startIdx + 1);
-
-                    float acc = 0f;
-                    for (int k = startIdx; k < endIdx; k++)
-                    {
-                        acc += rawHardwareCaptureBuf[k];
-                    }
-                    float x = acc / (endIdx - startIdx);
-                    float absRaw = Mathf.Abs(x);
-                    if (absRaw > rawPeak) rawPeak = absRaw;
-
-                    // Hai tầng High-Pass ~88 Hz nối tiếp: cắt DC offset và tiếng ù quạt trầm
-                    float hp1 = hpAlpha * (hp1PrevOut + x - hp1PrevIn);
-                    hp1PrevIn = x;
-                    hp1PrevOut = hp1;
-
-                    float hp2 = hpAlpha * (hp2PrevOut + hp1 - hp2PrevIn);
-                    hp2PrevIn = hp1;
-                    hp2PrevOut = hp2;
-
-                    // Low-Pass 3600 Hz chống răng cưa trước khi mã hóa 8000 Hz
-                    lpPrevOut += lpAlpha * (hp2 - lpPrevOut);
-                    float bandPassed = lpPrevOut;
-                    pitchBandBuf[i] = bandPassed;
-
-                    // Nhấn rất nhẹ dải rõ chữ (0.14f) để giọng trong trẻo, không bị gắt hay rè
-                    float pres = presAlpha * (presPrevOut + bandPassed - presPrevIn);
-                    presPrevIn = bandPassed;
-                    presPrevOut = pres;
-
-                    float y = bandPassed + pres * 0.14f;
-                    resampled8kBuf[i] = y;
-                    voiceBandSqSum += y * y;
-                    float absY = Mathf.Abs(y);
-                    if (absY > bandPeak) bandPeak = absY;
-
-                    if (i > 0 && ((y >= 0f && prevVoiceSample < 0f) || (y < 0f && prevVoiceSample >= 0f)))
-                    {
-                        zeroCrossings++;
-                    }
-                    prevVoiceSample = y;
-                }
-
-                float voiceBandRms = Mathf.Sqrt(voiceBandSqSum / NetworkChunkSamples);
-                float zcr = (float)zeroCrossings / NetworkChunkSamples;
-
-                if (rawPeak > diagMaxRawPeak) diagMaxRawPeak = rawPeak;
-                if (voiceBandRms > diagMaxVoiceRms) diagMaxVoiceRms = voiceBandRms;
-
-                // Tầng 2: Cập nhật lịch sử RMS 800ms & Học nền tiếng quạt tĩnh (Minimum-Statistics Noise Floor)
-                recentRmsHistory[rmsHistoryWriteIdx] = voiceBandRms;
-                rmsHistoryWriteIdx = (rmsHistoryWriteIdx + 1) % NoiseHistorySize;
-                if (rmsHistoryCount < NoiseHistorySize) rmsHistoryCount++;
-
-                float minRecentRms = voiceBandRms;
-                float maxRecentRms = voiceBandRms;
-                float sumRecentRms = 0f;
-                for (int h = 0; h < rmsHistoryCount; h++)
-                {
-                    float val = recentRmsHistory[h];
-                    if (val < minRecentRms) minRecentRms = val;
-                    if (val > maxRecentRms) maxRecentRms = val;
-                    sumRecentRms += val;
-                }
-                float meanRecentRms = sumRecentRms / Mathf.Max(1, rmsHistoryCount);
-                float modulationIndex = (maxRecentRms - minRecentRms) / (meanRecentRms + 0.0001f);
-
-                // Cập nhật adaptiveNoiseFloor chỉ khi đang im lặng để không bao giờ học nhầm giọng nói dài thành tiếng ồn nền!
-                float floorCandidate = Mathf.Clamp(minRecentRms * 1.12f, 0.0008f, 0.0065f);
-                if (!wasTransmittingLastFrame && modulationIndex < 0.40f)
-                {
-                    floorCandidate = Mathf.Clamp(meanRecentRms * 1.10f, 0.0008f, 0.0065f);
-                    adaptiveNoiseFloor = Mathf.Lerp(adaptiveNoiseFloor, floorCandidate, 0.14f);
-                }
-                else if (floorCandidate < adaptiveNoiseFloor)
-                {
-                    adaptiveNoiseFloor = Mathf.Lerp(adaptiveNoiseFloor, floorCandidate, 0.20f);
-                }
-
-                float noiseRef = Mathf.Max(adaptiveNoiseFloor, 0.0015f);
-
-                // Tầng 3: Phân tích 10 khung con 5ms & Tính Pitch để lọc xung gõ bàn / click chuột khi đang im lặng
-                int subFrameCount = NetworkChunkSamples / SubFrameSamples;
-                float maxSubRms = 0f;
-                float sumSubRms = 0f;
-                int activeSubFrames = 0;
-
-                for (int sf = 0; sf < subFrameCount; sf++)
-                {
-                    int offset = sf * SubFrameSamples;
-                    float subSq = 0f;
-                    for (int k = 0; k < SubFrameSamples; k++)
-                    {
-                        float s = resampled8kBuf[offset + k];
-                        subSq += s * s;
-                    }
-                    float subRms = Mathf.Sqrt(subSq / SubFrameSamples);
-                    if (subRms > maxSubRms) maxSubRms = subRms;
-                    sumSubRms += subRms;
-                    if (subRms > noiseRef * 1.35f) activeSubFrames++;
-                }
-
-                float meanSubRms = sumSubRms / subFrameCount;
-                float subFrameCrest = maxSubRms / (meanSubRms + 0.00005f);
-                float peakToRmsCrest = bandPeak / (voiceBandRms + 0.00005f);
-
-                bool inHangover = Time.unscaledTime <= vadHangoverUntil;
-                bool needPitchCheck = voiceBandRms >= BaseVadRmsThreshold * 0.65f;
-                float pitchCorr = needPitchCheck ? ComputePitchCorrelation(pitchBandBuf, NetworkChunkSamples) : 0f;
-                if (pitchCorr > diagMaxPitch) diagMaxPitch = pitchCorr;
-
-                // Chỉ lọc xung click chuột đơn lẻ khi KHÔNG đang nói (tránh bóp méo phụ âm bật p/t/k/ch khi đang nói câu dài)
-                bool isTransientKnock = !inHangover && !wasTransmittingLastFrame
-                    && ((subFrameCrest > 2.35f && pitchCorr < 0.28f)
-                        || (peakToRmsCrest > 4.80f && pitchCorr < 0.28f)
-                        || (activeSubFrames <= 2 && subFrameCrest > 2.00f && pitchCorr < 0.25f));
-
-                if (isTransientKnock)
-                {
-                    float clampTarget = Mathf.Max(noiseRef, meanSubRms * 0.65f);
-                    for (int i = 0; i < NetworkChunkSamples; i++)
-                    {
-                        resampled8kBuf[i] = Mathf.Clamp(resampled8kBuf[i], -clampTarget, clampTarget);
-                    }
-                }
-
-                // Tầng 4: Nhận diện Giọng nói (VAD) giữ trọn câu nói dài (Hangover 520ms):
-                // - Tuyệt đối KHÔNG dùng selfEchoEnvelope để tự nâng ngưỡng khóa Mic của chính người đang nói!
-                // - Khi đang nói (inHangover == true), cho phép mọi âm tiết, phụ âm nhẹ và âm cuối câu đi qua liên tục.
-                float effectiveVadThreshold = Mathf.Max(BaseVadRmsThreshold, noiseRef * 2.10f);
-                float snr = voiceBandRms / noiseRef;
-                bool isZcrSpeechLike = zcr >= 0.015f && zcr <= 0.55f;
-
-                bool isFrameVoiced;
-                if (inHangover || wasTransmittingLastFrame)
-                {
-                    // Đang trong câu nói dài: giữ nhạy cao để bắt trọn mọi phụ âm, từ nối và âm đuôi nhỏ giọng
-                    isFrameVoiced = (voiceBandRms >= effectiveVadThreshold * 0.65f && snr >= 1.55f)
-                        || (pitchCorr >= 0.26f && voiceBandRms >= BaseVadRmsThreshold * 0.60f);
-                }
-                else
-                {
-                    // Bắt đầu mở câu nói mới từ trạng thái im lặng:
-                    isFrameVoiced = !isTransientKnock
-                        && voiceBandRms >= effectiveVadThreshold
-                        && snr >= 2.10f
-                        && isZcrSpeechLike
-                        && activeSubFrames >= 3
-                        && (pitchCorr >= 0.28f || snr >= 3.20f);
-                }
-
-                if (isFrameVoiced)
-                {
-                    consecutiveVoicedFrames++;
-                    vadHangoverUntil = Time.unscaledTime + VadHangoverDuration;
-                }
-                else
-                {
-                    consecutiveVoicedFrames = 0;
-                }
-
-                // Truyền liên tục ngay khi có giọng nói hoặc đang trong thời gian giữ cổng (VadHangoverDuration = 520ms)
-                bool shouldTransmit = isFrameVoiced || (Time.unscaledTime <= vadHangoverUntil);
-                bool isSilentPreRoll = !shouldTransmit;
-
-                wasTransmittingLastFrame = shouldTransmit;
-
-                // Tầng 5: Cổng âm lượng toàn khung mượt mà (KHÔNG đóng/ngắt 5ms tránh méo tiếng robot)
-                // & AGC tự nhiên (TargetSpeechRms = 0.18f, không bao giờ gây vỡ tiếng / clipping)
-                float targetFrameGate = shouldTransmit ? 1.0f : 0.0f;
-                float gateStep = shouldTransmit ? 0.35f : 0.08f;
-
-                float cleanSqSum = 0f;
-                for (int i = 0; i < NetworkChunkSamples; i++)
-                {
-                    currentNoiseGate = Mathf.MoveTowards(currentNoiseGate, targetFrameGate, gateStep);
-                    float gateWeight = shouldTransmit ? Mathf.Max(0.92f, currentNoiseGate) : currentNoiseGate;
-                    float cleanVoice = resampled8kBuf[i] * gateWeight;
-                    resampled8kBuf[i] = cleanVoice;
-                    cleanSqSum += cleanVoice * cleanVoice;
-                }
-
-                float cleanSpeechRms = Mathf.Sqrt(cleanSqSum / NetworkChunkSamples);
-
-                // AGC chuẩn hóa mượt mà: giữ giọng nói rõ ràng quanh RMS 0.18f mà không bao giờ ép đỉnh sóng vượt 0.85f
-                if (isFrameVoiced && cleanSpeechRms > noiseRef * 1.30f)
-                {
-                    float desiredGain = Mathf.Clamp(TargetSpeechRms / Mathf.Max(cleanSpeechRms, 0.025f), MinAgcGain, MaxAgcGain);
-                    // Nếu đỉnh sóng sau khuếch đại vượt 0.82f thì tự động hạ ngay độ lợi để chống rè 100%
-                    if (bandPeak * desiredGain > 0.82f)
-                    {
-                        desiredGain = Mathf.Max(MinAgcGain, 0.82f / (bandPeak + 0.0001f));
-                    }
-                    float agcSpeed = desiredGain < currentAgcGain ? 0.30f : 0.10f;
-                    currentAgcGain = Mathf.Lerp(currentAgcGain, desiredGain, agcSpeed);
-                }
-                else if (!shouldTransmit)
-                {
-                    currentAgcGain = Mathf.Lerp(currentAgcGain, DefaultAgcGain, 0.04f);
-                }
-
-                float sfxImpulse = AudioManager.Instance != null ? AudioManager.Instance.SfxImpulseEnvelope : 0f;
-                float sfxDampen = Mathf.Clamp(1.0f - sfxImpulse * 0.35f, 0.60f, 1.0f);
-
-                float totalGain = currentAgcGain * micVolume * MicPreAmpBoost * sfxDampen;
-
-                float boostedRmsSum = 0f;
-                float boostedPeak = 0f;
-
-                for (int i = 0; i < NetworkChunkSamples; i++)
-                {
-                    float amplified = resampled8kBuf[i] * totalGain;
-                    float cleanSample = SoftClipLimiter(amplified);
-                    encodeByteBuf[i] = EncodeMuLaw(cleanSample);
-
-                    if (shouldTransmit || isSilentPreRoll)
-                    {
-                        boostedRmsSum += cleanSample * cleanSample;
-                        float absClean = Mathf.Abs(cleanSample);
-                        if (absClean > boostedPeak) boostedPeak = absClean;
-                    }
-                }
-
-                float outRms = Mathf.Sqrt(boostedRmsSum / NetworkChunkSamples);
-                float frameLevel01 = Mathf.Clamp01(outRms * 3.8f + boostedPeak * 0.55f);
-
-                if (isSilentPreRoll)
-                {
-                    // Luôn lưu sẵn 1 khung đệm 50ms trước khi nói (Pre-Roll) để khi bắt đầu mở miệng nói không bao giờ mất âm đầu câu!
-                    Buffer.BlockCopy(encodeByteBuf, 0, lookaheadEncodeBuf, 0, NetworkChunkSamples);
-                    hasLookaheadPacket = true;
-                    lookaheadLevel01 = frameLevel01;
-                    localVoiceLevel01 = Mathf.MoveTowards(localVoiceLevel01, 0f, 0.4f);
-                }
-                else if (shouldTransmit)
-                {
-                    if (hasLookaheadPacket)
-                    {
-                        hasLookaheadPacket = false;
-                        lastPacketSentTime = Time.unscaledTime;
-                        diagSentPackets++;
-                        if (networkMatchManager != null)
-                        {
-                            networkMatchManager.SendVoiceData(lookaheadEncodeBuf);
-                        }
-                        localVoiceLevel01 = Mathf.Max(localVoiceLevel01, lookaheadLevel01);
-                    }
-
-                    float speed = frameLevel01 > localVoiceLevel01 ? 32f : 9f;
-                    localVoiceLevel01 = Mathf.MoveTowards(localVoiceLevel01, frameLevel01, speed * 0.08f);
-                    lastPacketSentTime = Time.unscaledTime;
-                    diagSentPackets++;
-
-                    if (networkMatchManager != null)
-                    {
-                        networkMatchManager.SendVoiceData(encodeByteBuf);
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// Bộ giới hạn đỉnh tuyến tính trước khi nén G.711 μ-law (biên độ [-0.95f .. +0.95f]):
-        /// Giữ nguyên 100% độ trung thực của giọng nói trong vùng |x| &lt;= 0.75f và uốn mượt tới 0.95f.
-        /// </summary>
-        private static float SoftClipLimiter(float x)
-        {
-            float abs = Mathf.Abs(x);
-            if (abs <= 0.75f) return x;
-            float sign = x >= 0f ? 1f : -1f;
-            float excess = abs - 0.75f;
-            float compressed = 0.75f + 0.20f * (excess / (0.20f + excess));
-            return sign * Mathf.Min(compressed, 0.95f);
-        }
-
-        /// <summary>
-        /// Bộ giới hạn công suất đầu phát Loa chuẩn phần cứng âm thanh ([-0.96f .. +0.96f]):
-        /// Tuyệt đối không bao giờ cho phép mẫu âm thanh vượt quá ±1.0f чтобы tránh bị driver WASAPI cắt đỉnh sóng vuông gây rè!
-        /// </summary>
-        private static float OutputPowerLimiter(float x)
-        {
-            float abs = Mathf.Abs(x);
-            if (abs <= 0.78f) return x;
-            float sign = x >= 0f ? 1f : -1f;
-            float excess = abs - 0.78f;
-            float compressed = 0.78f + 0.18f * (excess / (0.18f + excess));
-            return sign * Mathf.Min(compressed, 0.96f);
         }
 
         private void HandleVoiceStateReceived(int senderIndex, bool micOn, bool speakerOn)
@@ -1095,233 +757,5 @@ namespace Game.Billiards.Network
                 OnVoiceSettingsChanged?.Invoke();
             }
         }
-
-        /// <summary>
-        /// Giải mã gói âm thanh G.711 μ-law từ đối thủ và đẩy vào bộ đệm vòng PCM cho OnAudioFilterRead phát ra loa.
-        /// Hỗ trợ Trọng tài Đa cửa sổ thông minh (Dual-Tab Same-PC Arbitration):
-        /// - Khi mở 2 tab trên cùng 1 máy và cả 2 cùng bật Mic, nếu cả 2 cùng thu giọng nói ở thời điểm t=0:
-        ///   MasterClient giữ quyền truyền Mic liên tục, còn Client tự động chuyển sang chế độ Nhận &amp; Phát Loa (khóa Mic qua echoHoldUntil).
-        /// - Nếu người chơi tắt Mic ở MasterClient và nói ở Client: MasterClient tự động chuyển sang Nhận &amp; Phát Loa!
-        /// </summary>
-        private void HandleVoiceDataReceived(int senderIndex, byte[] ulawData)
-        {
-            if (ulawData == null || ulawData.Length == 0) return;
-
-            remoteMicEnabled = true;
-            diagRecvPackets++;
-
-            bool isSimultaneousCollision = isMicEnabled
-                && micVolume > 0.001f
-                && (Time.unscaledTime - lastPacketSentTime) < 0.24f;
-
-            // Nếu cả 2 cửa sổ đang cùng thu chung 1 câu nói (mở 2 tab trên 1 máy):
-            // MasterClient giữ vai trò Người Nói (bỏ qua gói dội trùng lặp từ Client để không tự khóa Mic của chính mình),
-            // còn Client nhận vai trò Người Nghe (khóa Mic qua echoHoldUntil và phát giọng nói ra Loa)!
-            if (isSimultaneousCollision && PhotonNetwork.IsMasterClient)
-            {
-                return;
-            }
-
-            if (threadSpeakerActive)
-            {
-                echoHoldUntil = Mathf.Max(echoHoldUntil, Time.unscaledTime + EchoGuardDuration);
-            }
-
-            int count = ulawData.Length;
-            const float makeupGain = 1.00f;
-            float sumSq = 0f;
-            float peak = 0f;
-
-            lock (ringLock)
-            {
-                // Nếu bộ đệm tích tụ quá nhiều (> 1 giây) thì nhảy bớt để giữ thời gian thực
-                if (ringAvailableSamples + count > MaxLatencySamples)
-                {
-                    int drop = (ringAvailableSamples + count) - JitterStartThreshold;
-                    if (drop > 0 && drop <= ringAvailableSamples)
-                    {
-                        ringReadIndex = (ringReadIndex + drop) % RingBufferCapacity;
-                        ringAvailableSamples -= drop;
-                    }
-                }
-
-                for (int i = 0; i < count; i++)
-                {
-                    float raw = DecodeMuLaw(ulawData[i]);
-                    float s = raw * makeupGain;
-                    sumSq += s * s;
-                    float abs = Mathf.Abs(s);
-                    if (abs > peak) peak = abs;
-
-                    if (threadSpeakerActive)
-                    {
-                        pcmRingBuffer[ringWriteIndex] = s;
-                        ringWriteIndex = (ringWriteIndex + 1) % RingBufferCapacity;
-                        if (ringAvailableSamples < RingBufferCapacity)
-                        {
-                            ringAvailableSamples++;
-                        }
-                        else
-                        {
-                            ringReadIndex = (ringReadIndex + 1) % RingBufferCapacity;
-                        }
-                    }
-                }
-            }
-
-            float rms = Mathf.Sqrt(sumSq / count);
-            remoteTargetLevel01 = Mathf.Clamp01(rms * 2.8f + peak * 0.50f);
-            lastPacketReceiveTime = Time.unscaledTime;
-            tailDrainReady = false;
-        }
-
-        /// <summary>
-        /// Luồng âm thanh phần cứng của Unity (Audio Thread):
-        /// Đọc mẫu thoại 8000 Hz từ pcmRingBuffer, nội suy kết hợp bộ lọc thông thấp tái tạo 2 cực (3500 Hz)
-        /// lên tần số đầu ra (44100/48000 Hz) và xuất ra loa trong ngưỡng an toàn [-0.96f .. +0.96f].
-        /// </summary>
-        private void OnAudioFilterRead(float[] data, int channels)
-        {
-            if (data == null || data.Length == 0 || channels <= 0) return;
-
-            if (!threadSpeakerActive)
-            {
-                Array.Clear(data, 0, data.Length);
-                return;
-            }
-
-            float outRate = Mathf.Max(8000, outputSampleRate);
-            float step = (float)NetworkSampleRate / outRate;
-            // Bộ lọc thông thấp tái tạo 2 cực ở tần số cắt ~3500 Hz để khử hoàn toàn tiếng rè bậc thang 8kHz
-            float reconAlpha = Mathf.Clamp(1f - Mathf.Exp(-2f * Mathf.PI * 3500f / outRate), 0.15f, 0.85f);
-            float gain = threadOutputGain;
-            int frames = data.Length / channels;
-
-            lock (ringLock)
-            {
-                if (jitterBuffering)
-                {
-                    // Bắt đầu phát ngay khi đủ đệm 75ms HOẶC khi đang còn mẫu cuối câu tồn đọng (tailDrainReady)
-                    if (ringAvailableSamples >= JitterStartThreshold || (ringAvailableSamples > 0 && tailDrainReady))
-                    {
-                        jitterBuffering = false;
-                        starvationSampleCount = 0;
-                        prevReadSample = PopRingSampleUnsafe();
-                        currReadSample = ringAvailableSamples > 0 ? PopRingSampleUnsafe() : prevReadSample;
-                        resampleFracPhase = 0f;
-                    }
-                    else
-                    {
-                        reconLp1 = 0f;
-                        reconLp2 = 0f;
-                        Array.Clear(data, 0, data.Length);
-                        return;
-                    }
-                }
-
-                for (int f = 0; f < frames; f++)
-                {
-                    while (resampleFracPhase >= 1f)
-                    {
-                        resampleFracPhase -= 1f;
-                        prevReadSample = currReadSample;
-                        if (ringAvailableSamples > 0)
-                        {
-                            currReadSample = PopRingSampleUnsafe();
-                            starvationSampleCount = 0;
-                        }
-                        else
-                        {
-                            // Giảm dần mượt về 0 và cho phép chờ mạng tới 200ms trước khi quay về jitterBuffering
-                            currReadSample *= 0.90f;
-                            starvationSampleCount++;
-                            if (starvationSampleCount >= MaxStarvationSamples)
-                            {
-                                currReadSample = 0f;
-                                prevReadSample = 0f;
-                                jitterBuffering = true;
-                            }
-                        }
-                    }
-
-                    float rawInterp = Mathf.Lerp(prevReadSample, currReadSample, resampleFracPhase);
-                    resampleFracPhase += step;
-
-                    // Hai cực lọc thông thấp liên tiếp làm trơn hoàn toàn sóng giọng nói sau nội suy
-                    reconLp1 += reconAlpha * (rawInterp - reconLp1);
-                    reconLp2 += reconAlpha * (reconLp1 - reconLp2);
-
-                    float sample = OutputPowerLimiter(reconLp2 * gain);
-
-                    int baseIdx = f * channels;
-                    for (int c = 0; c < channels; c++)
-                    {
-                        data[baseIdx + c] = sample;
-                    }
-                }
-            }
-        }
-
-        private float PopRingSampleUnsafe()
-        {
-            if (ringAvailableSamples <= 0) return 0f;
-            float s = pcmRingBuffer[ringReadIndex];
-            pcmRingBuffer[ringReadIndex] = 0f;
-            ringReadIndex = (ringReadIndex + 1) % RingBufferCapacity;
-            ringAvailableSamples--;
-            return s;
-        }
-
-        private void ClearPlaybackBuffer()
-        {
-            lock (ringLock)
-            {
-                Array.Clear(pcmRingBuffer, 0, pcmRingBuffer.Length);
-                ringWriteIndex = 0;
-                ringReadIndex = 0;
-                ringAvailableSamples = 0;
-                resampleFracPhase = 0f;
-                prevReadSample = 0f;
-                currReadSample = 0f;
-                reconLp1 = 0f;
-                reconLp2 = 0f;
-                starvationSampleCount = 0;
-                jitterBuffering = true;
-            }
-        }
-
-        #region ITU-T G.711 μ-law Codec (16-bit PCM <-> 8-bit μ-law)
-
-        public static byte EncodeMuLaw(float sample)
-        {
-            int pcm = Mathf.Clamp(Mathf.RoundToInt(sample * 32767f), -32768, 32767);
-            int sign = (pcm >> 8) & 0x80;
-            if (sign != 0) pcm = -pcm;
-            if (pcm > MuLawClip) pcm = MuLawClip;
-            pcm += MuLawBias;
-
-            int exponent = 7;
-            for (int expMask = 0x4000; (pcm & expMask) == 0 && exponent > 0; exponent--, expMask >>= 1)
-            {
-            }
-
-            int mantissa = (pcm >> (exponent + 3)) & 0x0F;
-            byte ulawByte = (byte)~(sign | (exponent << 4) | mantissa);
-            return ulawByte;
-        }
-
-        public static float DecodeMuLaw(byte ulawByte)
-        {
-            int ulaw = ~ulawByte;
-            int sign = ulaw & 0x80;
-            int exponent = (ulaw >> 4) & 0x07;
-            int mantissa = ulaw & 0x0F;
-
-            int sample = (((mantissa << 3) + MuLawBias) << exponent) - MuLawBias;
-            if (sign != 0) sample = -sample;
-            return Mathf.Clamp(sample / 32767f, -1f, 1f);
-        }
-
-        #endregion
     }
 }

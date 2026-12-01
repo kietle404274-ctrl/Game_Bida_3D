@@ -978,6 +978,15 @@ namespace Game.Billiards.UI
             {
                 rightBubble = CreateMedallionBubbleUnderCard(parentHud.PlayerRightPanel.transform as RectTransform, false);
             }
+
+            if (leftBubble != null && leftBubble.RootRt != null)
+            {
+                leftBubble.RootRt.SetAsLastSibling();
+            }
+            if (rightBubble != null && rightBubble.RootRt != null)
+            {
+                rightBubble.RootRt.SetAsLastSibling();
+            }
         }
 
         /// <summary>
@@ -993,9 +1002,17 @@ namespace Game.Billiards.UI
 
             var bubble = new EmojiBubbleRuntime();
 
-            var rootGo = new GameObject("EmojiReactionBubble", typeof(RectTransform), typeof(CanvasGroup));
+            var rootGo = new GameObject("EmojiReactionBubble", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
             rootGo.layer = cardRt.gameObject.layer;
             rootGo.transform.SetParent(cardRt, false);
+            rootGo.transform.SetAsLastSibling();
+
+            var bubbleCanvas = rootGo.GetComponent<Canvas>();
+            if (bubbleCanvas != null)
+            {
+                bubbleCanvas.overrideSorting = true;
+                bubbleCanvas.sortingOrder = 120; // Luôn xếp trên 2 thẻ kỹ năng (LocalSkillChip & OpponentSkillChip)
+            }
 
             var rt = (RectTransform)rootGo.transform;
             rt.anchorMin = new Vector2(0.5f, 0f);
@@ -1396,6 +1413,17 @@ namespace Game.Billiards.UI
             emojiId = Mathf.Clamp(emojiId, 0, EmojiCount - 1);
             EmojiBubbleRuntime target = isLocalLeftCard ? leftBubble : rightBubble;
             if (target == null) return;
+
+            if (target.RootRt != null)
+            {
+                target.RootRt.SetAsLastSibling();
+                var bubbleCanvas = target.RootRt.GetComponent<Canvas>();
+                if (bubbleCanvas != null)
+                {
+                    bubbleCanvas.overrideSorting = true;
+                    bubbleCanvas.sortingOrder = 120;
+                }
+            }
 
             Color accent = AccentColors[emojiId];
             target.EmojiId = emojiId;

@@ -238,10 +238,6 @@ namespace Game.Billiards.UI
             RefreshAllDisplays();
             modalRoot.SetActive(true);
             modalRoot.transform.SetAsLastSibling();
-            if (Game.Billiards.Audio.AudioManager.Instance != null)
-            {
-                Game.Billiards.Audio.AudioManager.Instance.PlayButtonClick();
-            }
         }
 
         public void CloseSelectorModal()
@@ -505,10 +501,6 @@ namespace Game.Billiards.UI
             TableThemeApplier.ApplyThemeToCurrentScene(theme);
             RefreshAllDisplays();
             OnTableThemeChanged?.Invoke(theme);
-            if (Game.Billiards.Audio.AudioManager.Instance != null)
-            {
-                Game.Billiards.Audio.AudioManager.Instance.PlayButtonClick();
-            }
         }
 
         public void RefreshAllDisplays()

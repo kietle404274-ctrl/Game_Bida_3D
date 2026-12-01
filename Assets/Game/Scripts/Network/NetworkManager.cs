@@ -8,9 +8,20 @@ using Game.Billiards.UI;
 
 namespace Game.Billiards.Network
 {
+    public enum NetworkAlertReason
+    {
+        NoInternet,
+        ServerUnreachable,
+        LostInLobby,
+        ServerFull
+    }
+
     public class NetworkManager : MonoBehaviourPunCallbacks
     {
         public static NetworkManager Instance { get; private set; }
+
+        /// <summary>Kiểm tra nhanh thiết bị hiện có giao diện mạng khả dụng hay đang ngoại tuyến hoàn toàn.</summary>
+        public static bool HasInternet => Application.internetReachability != NetworkReachability.NotReachable;
 
         [Header("Connection Settings")]
         [SerializeField] private bool autoConnectOnStart = false;
@@ -194,8 +205,42 @@ namespace Game.Billiards.Network
             OnRoomModeMismatchDetected?.Invoke(roomCode, roomIsSkill);
         }
 
+        /// <summary>
+        /// Ngắt kết nối Photon nhàn rỗi khi người chơi đã rời bảng Online hoặc chuyển sang Chơi với AI,
+        /// trả lại ngay slot CCU trên máy chủ cho các cơ thủ trực tuyến khác.
+        /// </summary>
+        public void DisconnectIfIdle(string contextReason = "LobbyIdle")
+        {
+            pendingJoinRoomId = null;
+            hasPendingCreateRoom = false;
+            cachedLobbyRooms.Clear();
+
+            if (PhotonNetwork.NetworkClientState != ClientState.Disconnected &&
+                PhotonNetwork.NetworkClientState != ClientState.Disconnecting)
+            {
+                Debug.Log($"[NetworkManager] Giải phóng slot CCU Photon ({contextReason}) — ngắt kết nối nhàn rỗi.");
+                PhotonNetwork.Disconnect();
+            }
+        }
+
         public void Connect(string playerName = "Cơ Thủ")
         {
+            if (!AuthorCopyrightGuard.IsIntegrityValid)
+            {
+                Debug.LogWarning($"[NetworkManager] Bản dựng không hợp lệ ({AuthorCopyrightGuard.IntegrityFailureReason}) -> khóa kết nối Online.");
+                if (PhotonNetwork.IsConnected) PhotonNetwork.Disconnect();
+                OnDisconnectedFromServer?.Invoke(DisconnectCause.CustomAuthenticationFailed);
+                return;
+            }
+
+            if (!HasInternet)
+            {
+                Debug.LogWarning("[NetworkManager] Thiết bị hiện không có kết nối mạng (NotReachable) -> hủy lệnh kết nối Photon.");
+                if (PhotonNetwork.IsConnected) PhotonNetwork.Disconnect();
+                OnDisconnectedFromServer?.Invoke(DisconnectCause.ExceptionOnConnect);
+                return;
+            }
+
             string resolvedName = string.IsNullOrEmpty(playerName) ? LocalizationManager.Get("default_player_name") : playerName;
             PhotonNetwork.NickName = resolvedName;
             PhotonNetwork.LocalPlayer.SetCustomProperties(new ExitGames.Client.Photon.Hashtable
@@ -221,22 +266,38 @@ namespace Game.Billiards.Network
                 }
             }
 
-            // Cố định Region = "asia" và AppVersion = GAME_VERSION để mọi bản Build / Editor / máy khác nhau
-            // luôn kết nối vào cùng 1 cụm Master Server của Photon (tránh lệch BestRegion gây lỗi 32758 Game does not exist).
+            string verifiedVersion = AuthorCopyrightGuard.VerifiedAppVersion;
+
+            // Cố định Region = "asia" và AppVersion kèm chữ ký toàn vẹn để mọi bản Build chính chủ / Editor
+            // luôn kết nối vào cùng 1 cụm Master Server của Photon và chặn bản bị sửa đổi ghép phòng.
             if (PhotonNetwork.PhotonServerSettings != null && PhotonNetwork.PhotonServerSettings.AppSettings != null)
             {
                 PhotonNetwork.PhotonServerSettings.AppSettings.FixedRegion = DEFAULT_REGION;
-                PhotonNetwork.PhotonServerSettings.AppSettings.AppVersion = NetworkConstants.GAME_VERSION;
+                PhotonNetwork.PhotonServerSettings.AppSettings.AppVersion = verifiedVersion;
             }
-            PhotonNetwork.GameVersion = NetworkConstants.GAME_VERSION;
+            PhotonNetwork.GameVersion = verifiedVersion;
 
-            Debug.Log($"[NetworkManager] Đang kết nối tới máy chủ Photon (Region: {DEFAULT_REGION}, Version: {NetworkConstants.GAME_VERSION}, Player: {PhotonNetwork.NickName})...");
+            Debug.Log($"[NetworkManager] Đang kết nối tới máy chủ Photon (Region: {DEFAULT_REGION}, Version: {verifiedVersion}, Player: {PhotonNetwork.NickName})...");
             PhotonNetwork.ConnectUsingSettings();
-            PhotonNetwork.GameVersion = NetworkConstants.GAME_VERSION;
+            PhotonNetwork.GameVersion = verifiedVersion;
         }
 
         public void CreateRoom(string customRoomId, MatchSettings settings)
         {
+            if (!AuthorCopyrightGuard.IsIntegrityValid)
+            {
+                hasPendingCreateRoom = false;
+                OnDisconnectedFromServer?.Invoke(DisconnectCause.CustomAuthenticationFailed);
+                return;
+            }
+
+            if (!HasInternet)
+            {
+                hasPendingCreateRoom = false;
+                OnDisconnectedFromServer?.Invoke(DisconnectCause.ExceptionOnConnect);
+                return;
+            }
+
             bool skillMode = GameSession.LobbySkillModeSelected;
             string roomId = string.IsNullOrEmpty(customRoomId)
                 ? (skillMode ? NetworkConstants.GenerateSkillRoomId() : NetworkConstants.GenerateRoomId())
@@ -325,6 +386,20 @@ namespace Game.Billiards.Network
 
         public void JoinRoom(string roomId)
         {
+            if (!AuthorCopyrightGuard.IsIntegrityValid)
+            {
+                pendingJoinRoomId = null;
+                OnDisconnectedFromServer?.Invoke(DisconnectCause.CustomAuthenticationFailed);
+                return;
+            }
+
+            if (!HasInternet)
+            {
+                pendingJoinRoomId = null;
+                OnDisconnectedFromServer?.Invoke(DisconnectCause.ExceptionOnConnect);
+                return;
+            }
+
             string cleanId = NormalizeRoomId(roomId);
             if (string.IsNullOrEmpty(cleanId))
             {

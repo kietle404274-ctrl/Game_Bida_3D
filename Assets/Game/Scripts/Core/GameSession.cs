@@ -191,6 +191,18 @@ namespace Game.Billiards.Core
                     break;
             }
 
+            // Giải phóng ngay kết nối Photon nhàn rỗi (nếu trước đó người chơi từng mở bảng Online ở sảnh)
+            // để tuyệt đối không chiếm slot 20 CCU khi đang đấu với AI.
+            if (Network.NetworkManager.Instance != null)
+            {
+                Network.NetworkManager.Instance.DisconnectIfIdle("StartOfflineMatch");
+            }
+            else if (Photon.Pun.PhotonNetwork.NetworkClientState != Photon.Realtime.ClientState.Disconnected &&
+                     Photon.Pun.PhotonNetwork.NetworkClientState != Photon.Realtime.ClientState.Disconnecting)
+            {
+                Photon.Pun.PhotonNetwork.Disconnect();
+            }
+
             Debug.Log($"[GameSession] Khởi động trận Offline vs AI: Cấp độ {difficulty}, Race to {(int)raceTarget}, Shot Timer: {timerOption}");
             LoadGameplayScene();
         }

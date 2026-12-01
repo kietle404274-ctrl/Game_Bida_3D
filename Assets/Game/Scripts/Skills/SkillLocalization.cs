@@ -26,7 +26,7 @@ namespace Game.Billiards.Skills
                 "ĐẤU TUYỆT KỸ (ONLINE 1V1)", "SKILL DUEL (ONLINE 1V1)", "DUEL DE COMPÉTENCES (1V1)", "DUELO DE HABILIDADES (1V1)", "スキル対決 (オンライン 1V1)", "스킬 대전 (온라인 1V1)", "绝技对决 (在线 1V1)"
             }},
             { "skill_info_btn", new[] {
-                "THÔNG TIN KỸ NĂNG (12 LÁ BÀI)", "SKILL LIBRARY (12 CARDS)", "BIBLIOTHÈQUE (12 CARTES)", "BIBLIOTECA (12 CARTAS)", "スキル図鑑 (全12枚)", "스킬 도감 (12장 카드)", "绝技图鉴 (12张卡牌)"
+                "THÔNG TIN KỸ NĂNG", "SKILL LIBRARY", "BIBLIOTHÈQUE", "BIBLIOTECA", "スキル図鑑", "스킬 도감", "绝技图鉴"
             }},
 
             // Popup báo sai chế độ phòng
@@ -87,9 +87,9 @@ namespace Game.Billiards.Skills
                 "正在召唤球台并准备12张绝技卡牌..."
             }},
 
-            // Thư viện 12 lá bài
+            // Thư viện lá bài
             { "lib_title", new[] {
-                "THƯ VIỆN TUYỆT KỸ — 12 LÁ BÀI", "SKILL LIBRARY — 12 CARDS", "BIBLIOTHÈQUE DE COMPÉTENCES — 12 CARTES", "BIBLIOTECA DE HABILIDADES — 12 CARTAS", "スキル図鑑 — 全12枚", "스킬 도감 — 12장 카드", "绝技图鉴 — 12张卡牌"
+                "THƯ VIỆN TUYỆT KỸ", "SKILL LIBRARY", "BIBLIOTHÈQUE DE COMPÉTENCES", "BIBLIOTECA DE HABILIDADES", "スキル図鑑", "스킬 도감", "绝技图鉴"
             }},
             { "lib_sub", new[] {
                 "Click vào lá bài để phóng to đọc chi tiết", "Click a card to zoom in and read details", "Cliquez sur une carte pour l'agrandir", "Haz clic en una carta para ampliarla", "カードをクリックして詳細を拡大表示", "카드를 클릭하면 크게 확대하여 볼 수 있습니다", "点击卡牌放大查看详细说明"

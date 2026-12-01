@@ -34,6 +34,7 @@ namespace Game.Billiards.Skills
         private static AudioClip s_overdriveStrike;
         private static AudioClip s_overdriveBoom;
         private static AudioClip s_phantomPhase;
+        private static AudioClip s_phantomPass;
         private static AudioClip s_magneticArm;
         private static AudioClip s_magneticBrakeClamp;
         private static AudioClip s_oracleSight;
@@ -64,18 +65,64 @@ namespace Game.Billiards.Skills
 
         private static float s_lastGravityPullTime = -10f;
         private static float s_lastIceBounceTime = -10f;
+        private static float s_lastPhantomPassTime = -10f;
 
         private static AudioClip LoadOrBuild(ref AudioClip cached, string resourcePath, Func<AudioClip> fallbackBuilder)
         {
             if (cached == null && !string.IsNullOrEmpty(resourcePath))
             {
                 cached = Resources.Load<AudioClip>(resourcePath);
+                if (cached != null && cached.loadState == AudioDataLoadState.Unloaded)
+                {
+                    cached.LoadAudioData();
+                }
             }
             if (cached == null && fallbackBuilder != null)
             {
                 cached = fallbackBuilder();
             }
             return cached;
+        }
+
+        /// <summary>
+        /// Tải trước (Pre-warm) toàn bộ AudioClip trong Resources và bộ nhớ đệm khi bắt đầu ván đấu
+        /// để tránh hiện tượng đọc đĩa/tạo sóng âm đồng bộ trên Main Thread gây khựng khung hình (0ms Spike).
+        /// </summary>
+        public static void WarmupAllClips()
+        {
+            LoadOrBuild(ref s_cardDealSwipe, "Audio/Skills/sfx_card_deal", BuildCardDealSwipeClip);
+            LoadOrBuild(ref s_cardSpinWhoosh, "Audio/Skills/sfx_card_spin_step", BuildCardSpinWhooshClip);
+            LoadOrBuild(ref s_cardSpinFull, "Audio/Skills/sfx_card_spin_full", BuildCardSpinWhooshClip);
+            LoadOrBuild(ref s_cardRevealStopSnap, "Audio/Skills/sfx_card_stop", BuildCardRevealStopSnapClip);
+            LoadOrBuild(ref s_cardSelectFlip, "Audio/Skills/sfx_card_select", BuildCardSelectFlipClip);
+            LoadOrBuild(ref s_cardLockSeal, "Audio/Skills/sfx_card_lock", BuildCardLockSealClip);
+            LoadOrBuild(ref s_faceOffReveal, "Audio/Skills/sfx_card_faceoff", BuildFaceOffRevealClip);
+            LoadOrBuild(ref s_iceWallSpawn, "Audio/Skills/sfx_ice_spawn", BuildIceWallSpawnClip);
+            LoadOrBuild(ref s_iceWallBounce, "Audio/Skills/sfx_ice_bounce", BuildIceWallBounceClip);
+            LoadOrBuild(ref s_iceWallShatter, "Audio/Skills/sfx_ice_shatter", BuildIceWallBounceClip);
+            if (s_pocketSealSpawn == null) s_pocketSealSpawn = BuildPocketSealSpawnClip();
+            if (s_pocketSealBounce == null) s_pocketSealBounce = BuildPocketSealBounceClip();
+            if (s_gravityWellSpawn == null) s_gravityWellSpawn = BuildGravityWellSpawnClip();
+            if (s_gravityWellPull == null) s_gravityWellPull = BuildGravityWellPullClip();
+            if (s_overdriveArm == null) s_overdriveArm = BuildOverdriveArmClip();
+            LoadOrBuild(ref s_overdriveStrike, "Audio/Skills/sfx_overdrive_strike", BuildOverdriveBoomClip);
+            if (s_overdriveBoom == null) s_overdriveBoom = BuildOverdriveBoomClip();
+            LoadOrBuild(ref s_phantomPhase, "Audio/Skills/sfx_phantom_phase", BuildPhantomPhaseClip);
+            LoadOrBuild(ref s_phantomPass, "Audio/Skills/sfx_phantom_pass", BuildPhantomPassClip);
+            if (s_magneticArm == null) s_magneticArm = BuildMagneticArmClip();
+            if (s_magneticBrakeClamp == null) s_magneticBrakeClamp = BuildMagneticBrakeClampClip();
+            if (s_oracleSight == null) s_oracleSight = BuildOracleSightClip();
+            LoadOrBuild(ref s_oracleSightIntro, "Audio/Skills/sfx_oracle_sight_intro", BuildOracleSightClip);
+            LoadOrBuild(ref s_oracleSightLoop, "Audio/Skills/sfx_oracle_sight_loop", BuildOracleSightClip);
+            if (s_magneticPocket == null) s_magneticPocket = BuildMagneticPocketClip();
+            LoadOrBuild(ref s_magneticPocketPull, "Audio/Skills/sfx_magnetic_pocket_pull", BuildMagneticPocketClip);
+            LoadOrBuild(ref s_shockwaveArm, "Audio/Skills/sfx_shockwave_arm", BuildShockwaveArmClip);
+            LoadOrBuild(ref s_shockwaveBlast, "Audio/Skills/sfx_shockwave_blast", BuildShockwaveBlastClip);
+            LoadOrBuild(ref s_mirageFog, "Audio/Skills/sfx_mirage_fog", BuildMirageFogClip);
+            LoadOrBuild(ref s_quantumSelect, "Audio/Skills/sfx_quantum_select", BuildQuantumSelectClip);
+            LoadOrBuild(ref s_quantumSwap, "Audio/Skills/sfx_quantum_swap", BuildQuantumSwapClip);
+            LoadOrBuild(ref s_aegisShieldArm, "Audio/Skills/sfx_aegis_shield", BuildAegisShieldArmClip);
+            LoadOrBuild(ref s_aegisMiracleRescue, "Audio/Skills/sfx_aegis_rescue", BuildAegisMiracleRescueClip);
         }
 
         private static void Play(AudioClip clip, float volumeScale = 0.9f, float pitch = 1.0f, bool uiChannel = false)
@@ -162,8 +209,8 @@ namespace Game.Billiards.Skills
                     Play(s_overdriveArm, 0.92f, 1.0f);
                     break;
                 case SkillId.PhantomCue:
-                    if (s_phantomPhase == null) s_phantomPhase = BuildPhantomPhaseClip();
-                    Play(s_phantomPhase, 0.94f, 1.0f);
+                    // Phát âm thanh kích hoạt Skill Ma (Tieng_Kich_Hoat_Skill_Ma.mp3 -> sfx_phantom_phase.wav, cắt lặng đầu 0ms trễ, chuẩn hóa 0.92 Peak)
+                    Play(LoadOrBuild(ref s_phantomPhase, "Audio/Skills/sfx_phantom_phase", BuildPhantomPhaseClip), 0.98f, 1.0f);
                     break;
                 case SkillId.MagneticAnchor:
                     if (s_magneticArm == null) s_magneticArm = BuildMagneticArmClip();
@@ -181,15 +228,13 @@ namespace Game.Billiards.Skills
                     Play(s_magneticPocket, 0.92f, 1.0f);
                     break;
                 case SkillId.ShockwaveNova:
-                    if (s_shockwaveArm == null) s_shockwaveArm = BuildShockwaveArmClip();
-                    Play(s_shockwaveArm, 0.92f, 1.0f);
+                    Play(LoadOrBuild(ref s_shockwaveArm, "Audio/Skills/sfx_shockwave_arm", BuildShockwaveArmClip), 0.94f, 1.0f);
                     break;
                 case SkillId.MirageFog:
                     Play(LoadOrBuild(ref s_mirageFog, "Audio/Skills/sfx_mirage_fog", BuildMirageFogClip), 0.96f, 1.0f);
                     break;
                 case SkillId.QuantumSwap:
-                    if (s_quantumSwap == null) s_quantumSwap = BuildQuantumSwapClip();
-                    Play(s_quantumSwap, 0.96f, 1.0f);
+                    Play(LoadOrBuild(ref s_quantumSwap, "Audio/Skills/sfx_quantum_swap", BuildQuantumSwapClip), 0.98f, 1.0f);
                     break;
                 case SkillId.AegisShield:
                     Play(LoadOrBuild(ref s_aegisShieldArm, "Audio/Skills/sfx_aegis_shield", BuildAegisShieldArmClip), 0.96f, 1.0f);
@@ -230,7 +275,7 @@ namespace Game.Billiards.Skills
         }
 
         /// <summary>
-        /// Phát âm thanh Tăng Lực Bắn (Tang_Luc_Ban.mp3 -> sfx_overdrive_strike.wav)
+        /// Phát âm thanh Tăng Lực Bắn (Tang_Luc_Ban_1.mp3 -> sfx_overdrive_strike.wav)
         /// thay cho tiếng cơ đánh bi thông thường ngay khi đầu cơ chạm bi cái.
         /// </summary>
         public static void PlayOverdriveCueStrike(float power01 = 1.0f)
@@ -254,14 +299,21 @@ namespace Game.Billiards.Skills
 
         public static void PlayShockwaveNovaBlast()
         {
-            if (s_shockwaveBlast == null) s_shockwaveBlast = BuildShockwaveBlastClip();
-            Play(s_shockwaveBlast, 0.98f, 1.0f);
+            Play(LoadOrBuild(ref s_shockwaveBlast, "Audio/Skills/sfx_shockwave_blast", BuildShockwaveBlastClip), 0.98f, 1.0f);
+        }
+
+        /// <summary>Tiếng gió linh hồn Doppler & chuông u minh khi Bi Cái Bóng Ma lướt xuyên qua bi đối thủ.</summary>
+        public static void PlayPhantomPassThrough()
+        {
+            if (Time.unscaledTime - s_lastPhantomPassTime < 0.14f) return;
+            s_lastPhantomPassTime = Time.unscaledTime;
+            var clip = LoadOrBuild(ref s_phantomPass, "Audio/Skills/sfx_phantom_pass", BuildPhantomPassClip);
+            Play(clip, 0.94f, UnityEngine.Random.Range(0.96f, 1.05f));
         }
 
         public static void PlayQuantumSelectFirstBall()
         {
-            if (s_quantumSelect == null) s_quantumSelect = BuildQuantumSelectClip();
-            Play(s_quantumSelect, 0.85f, 1.0f);
+            Play(LoadOrBuild(ref s_quantumSelect, "Audio/Skills/sfx_quantum_select", BuildQuantumSelectClip), 0.92f, 1.0f);
         }
 
         public static void PlayAegisMiracleRescue()
@@ -270,9 +322,10 @@ namespace Game.Billiards.Skills
         }
 
         /// <summary>
-        /// Bắt đầu phát âm thanh Mắt Thần Tiên Tri (Skill_Mat_Than.mp3):
-        /// - Phát Khúc Đầu (Intro 0.20s - 6.30s) đúng 1 lần.
-        /// - Ngay khi hết Khúc Đầu, tự động nối tiếp sang Khúc Sau (Sustain Loop 6.30s - 14.15s) lặp lại vô tận suốt thời gian ngắm.
+        /// Bắt đầu phát âm thanh Mắt Thần Tiên Tri (Skill_Mat_Than.mp3) chia 2 phần liền mạch:
+        /// - Phần 1 (sfx_oracle_sight_intro.wav - 3.35s): Khúc mở đầu dâng trào lớn phát đúng 1 lần duy nhất rồi hạ êm dần.
+        /// - Phần 2 (sfx_oracle_sight_loop.wav - 5.20s): Khúc ngân êm dịu phía sau nối tiếp sample-accurate (PlayScheduled)
+        ///   và lặp vòng tròn Equal-Power Crossfade mượt mà suốt thời gian ngắm.
         /// - Đối thủ cũng nghe được với âm lượng 55% để tăng kịch tính tâm lý.
         /// </summary>
         public static void StartOracleSightLoop(bool isLocalOwner = true)
@@ -745,22 +798,87 @@ namespace Game.Billiards.Skills
             return CreateClip("Skill_OverdriveBoom", data);
         }
 
-        // ---- #05. Bi Cái Bóng Ma (Hóa linh thể ngân ma mị) ----
+        // ---- #05. Bi Cái Bóng Ma (U Minh Linh Hồn — Pháp trận cổ ngữ & Khói Ma Trơi Bản 01) ----
         private static AudioClip BuildPhantomPhaseClip()
         {
-            int samples = (int)(SampleRate * 0.72f);
+            const float dur = 1.28f;
+            int samples = (int)(SampleRate * dur);
             float[] data = new float[samples];
+            float lp1 = 0f, bp = 0f, phSub = 0f;
+            float[] wispTimes = { 0.08f, 0.22f, 0.38f, 0.56f, 0.74f };
+            float[] wispFreqs = { 1244.5f, 1479.9f, 1864.7f, 1661.2f, 2489.0f };
+
             for (int i = 0; i < samples; i++)
             {
                 float t = i / (float)SampleRate;
-                float env = Mathf.Sin(Mathf.Clamp01(t / 0.72f) * Mathf.PI);
-                float vibrato = Mathf.Sin(2f * Mathf.PI * 6.5f * t) * 8f;
-                float w1 = Mathf.Sin(2f * Mathf.PI * (528f + vibrato) * t);
-                float w2 = Mathf.Sin(2f * Mathf.PI * (792f - vibrato) * t);
-                float w3 = Mathf.Sin(2f * Mathf.PI * (1056f + vibrato * 1.5f) * t);
-                data[i] = SoftClip((w1 * 0.38f + w2 * 0.32f + w3 * 0.24f) * env);
+                float u = t / dur;
+                float fadeOut = Mathf.Clamp01((dur - t) / 0.16f);
+
+                // 1. Pháp trận cổ ngữ U Minh mở ra (Deep Runic Seal Sub-Drop 118Hz -> 48Hz)
+                float fSub = 48f + 70f * Mathf.Exp(-t * 6.5f);
+                phSub += 2f * Mathf.PI * fSub / SampleRate;
+                float subSeal = Mathf.Sin(phSub) * Mathf.Exp(-t * 2.8f) * Mathf.Clamp01(t / 0.015f) * 0.62f;
+
+                // 2. Luồng khói ma trơi & tiếng thở linh hồn (Formant-filtered Spectral Mist Swell)
+                float n = HashNoise(i * 17 + 31);
+                float sweep = 0.045f + 0.085f * Mathf.Sin(Mathf.Clamp01(u * 1.15f) * Mathf.PI);
+                lp1 += (n - lp1) * sweep;
+                bp += (lp1 - bp) * 0.018f;
+                float mistEnv = Mathf.Pow(Mathf.Sin(Mathf.Clamp01(u * 1.05f) * Mathf.PI), 0.85f);
+                float flutter = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 11.5f * t + Mathf.Sin(t * 5f));
+                float spectralMist = (lp1 - bp) * mistEnv * flutter * 1.65f;
+
+                // 3. Dàn đồng ca linh hồn & Glass Harmonica thứ (D#m9)
+                float vib1 = Mathf.Sin(2f * Mathf.PI * 5.4f * t) * 3.2f;
+                float vib2 = Mathf.Cos(2f * Mathf.PI * 6.1f * t) * 4.5f;
+                float choirEnv = (1f - Mathf.Exp(-t * 7.5f)) * Mathf.Exp(-t * 1.85f);
+                float c1 = Mathf.Sin(2f * Mathf.PI * (311.13f + vib1 * 0.5f) * t) * 0.36f;
+                float c2 = Mathf.Sin(2f * Mathf.PI * (369.99f - vib1 * 0.6f) * t) * 0.30f;
+                float c3 = Mathf.Sin(2f * Mathf.PI * (466.16f + vib2 * 0.7f) * t) * 0.28f;
+                float c4 = Mathf.Sin(2f * Mathf.PI * (622.25f - vib2) * t) * 0.24f;
+                float c5 = Mathf.Sin(2f * Mathf.PI * (698.46f + vib1 * 1.2f) * t) * Mathf.Exp(-t * 2.5f) * 0.18f;
+                float wraithChord = (c1 + c2 + c3 + c4 + c5) * choirEnv;
+
+                // 4. Đốm lửa ma trơi lấp lánh (Soul Wisps Shimmer)
+                float wisp = 0f;
+                for (int k = 0; k < wispTimes.Length; k++)
+                {
+                    float dt = t - wispTimes[k];
+                    if (dt > 0f)
+                        wisp += Mathf.Sin(2f * Mathf.PI * (wispFreqs[k] + Mathf.Sin(dt * 25f) * 18f) * dt) * Mathf.Exp(-dt * 9.5f) * 0.14f;
+                }
+
+                data[i] = SoftClip((subSeal + spectralMist + wraithChord + wisp) * fadeOut * 1.05f);
             }
             return CreateClip("Skill_PhantomPhase", data);
+        }
+
+        private static AudioClip BuildPhantomPassClip()
+        {
+            const float dur = 0.62f;
+            int samples = (int)(SampleRate * dur);
+            float[] data = new float[samples];
+            float lp = 0f, bp = 0f, ph = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)SampleRate;
+                float u = t / dur;
+                float env = Mathf.Sin(u * Mathf.PI) * Mathf.Exp(-t * 2.2f);
+                float dTerm = (t - 0.18f) / 0.11f;
+                float doppler = Mathf.Exp(-(dTerm * dTerm));
+                float n = HashNoise(i * 23 + 7);
+                float cutoff = 0.05f + 0.28f * doppler;
+                lp += (n - lp) * cutoff;
+                bp += (lp - bp) * 0.03f;
+                float whoosh = (lp - bp) * (0.6f + 1.4f * doppler) * env * 1.55f;
+
+                float fSpirit = 466.16f + 420f * doppler + Mathf.Sin(t * 36f) * 12f;
+                ph += 2f * Mathf.PI * fSpirit / SampleRate;
+                float spiritTone = (Mathf.Sin(ph) * 0.38f + Mathf.Sin(ph * 1.5f) * 0.22f) * env;
+                float chime = Mathf.Sin(2f * Mathf.PI * 1864.66f * t) * Mathf.Exp(-t * 11f) * 0.25f;
+                data[i] = SoftClip((whoosh + spiritTone + chime) * 1.05f);
+            }
+            return CreateClip("Skill_PhantomPass", data);
         }
 
         // ---- #06. Phanh Từ Trường (Nạp từ trường & Kẹp phanh đứng khựng) ----
@@ -833,34 +951,101 @@ namespace Game.Billiards.Skills
             return CreateClip("Skill_MagneticPocket", data);
         }
 
-        // ---- #09. Xung Kích Nổ Khuôn (Nạp xung & Nổ sóng xung kích) ----
+        // ---- #09. Xung Kích Nổ Khuôn (Pháo Ion Quỹ Đạo — Vệ Tinh 3D & Vòm Nổ Tổ Ong 38cm) ----
         private static AudioClip BuildShockwaveArmClip()
         {
-            int samples = (int)(SampleRate * 0.48f);
+            const float dur = 1.15f;
+            int samples = (int)(SampleRate * dur);
             float[] data = new float[samples];
+            float p1 = 0f, p2 = 0f, pSub = 0f, lpNoise = 0f;
+
             for (int i = 0; i < samples; i++)
             {
                 float t = i / (float)SampleRate;
-                float env = Mathf.Sin((t / 0.48f) * Mathf.PI);
-                float f = 220f + 440f * (t / 0.48f);
-                data[i] = SoftClip(Mathf.Sin(2f * Mathf.PI * f * t) * env * 0.72f);
+                // 1. Tiếng khớp Servo Titanium bung 4 cánh pin mặt trời chữ X (0.00s - 0.30s)
+                float servoEnv = Mathf.Exp(-t * 14f) * Mathf.Sin(Mathf.Min(1f, t / 0.015f) * Mathf.PI * 0.5f);
+                float ratchet = 0.5f + 0.5f * Mathf.Sin(2f * Mathf.PI * 38f * t);
+                float servoFreq = 1450f + 950f * Mathf.Min(1f, t / 0.22f);
+                float servo = Mathf.Sin(2f * Mathf.PI * servoFreq * t) * servoEnv * ratchet * 0.28f;
+                float latch = t >= 0.20f
+                    ? Mathf.Sin(2f * Mathf.PI * 2400f * t) * Mathf.Exp(-Mathf.Abs(t - 0.22f) * 120f) * 0.32f
+                    : 0f;
+
+                // 2. Tua-bin Lò Phản Ứng Ion dưới đế bi cái nạp điện xoáy tăng tốc (115Hz -> 755Hz)
+                float chargeU = Mathf.Clamp01((t - 0.03f) / 0.88f);
+                float fTurbine = 115f + 640f * Mathf.Pow(chargeU, 1.65f);
+                p1 += 2f * Mathf.PI * fTurbine / SampleRate;
+                p2 += 2f * Mathf.PI * (fTurbine * 1.498f) / SampleRate;
+                pSub += 2f * Mathf.PI * (58f + 42f * chargeU) / SampleRate;
+                float envCharge = Mathf.Sin(Mathf.Min(1f, t / 0.12f) * Mathf.PI * 0.5f) * Mathf.Exp(-Mathf.Max(0f, t - 0.72f) * 5.2f);
+                float gyroPulse = 0.78f + 0.22f * Mathf.Sin(2f * Mathf.PI * (9f + 14f * chargeU) * t);
+                float reactor = (Mathf.Sin(p1) * 0.46f + Mathf.Sin(p2) * 0.28f + Mathf.Sin(pSub) * 0.42f) * envCharge * gyroPulse;
+
+                // 3. Tiếng khóa mục tiêu Telemetry Vệ Tinh (Double-Beep 2180Hz / 2910Hz)
+                float lockBeep = 0f;
+                if (t >= 0.60f)
+                {
+                    float dt1 = t - 0.60f;
+                    float bEnv1 = Mathf.Sin(Mathf.Min(1f, dt1 / 0.006f) * Mathf.PI * 0.5f) * Mathf.Exp(-dt1 * 15f);
+                    lockBeep += (Mathf.Sin(2f * Mathf.PI * 2180f * dt1) * 0.34f + Mathf.Sin(2f * Mathf.PI * 3270f * dt1) * 0.16f) * bEnv1;
+                }
+                if (t >= 0.73f)
+                {
+                    float dt2 = t - 0.73f;
+                    float bEnv2 = Mathf.Sin(Mathf.Min(1f, dt2 / 0.006f) * Mathf.PI * 0.5f) * Mathf.Exp(-dt2 * 15f);
+                    lockBeep += (Mathf.Sin(2f * Mathf.PI * 2910f * dt2) * 0.34f + Mathf.Sin(2f * Mathf.PI * 4365f * dt2) * 0.16f) * bEnv2;
+                }
+
+                float n = HashNoise(i * 19 + 7);
+                lpNoise += (n - lpNoise) * 0.18f;
+                float air = (n - lpNoise) * envCharge * 0.10f;
+                float fadeOut = Mathf.Clamp01((dur - t) / 0.12f);
+                data[i] = SoftClip((servo + latch + reactor + lockBeep + air) * fadeOut * 1.15f);
             }
             return CreateClip("Skill_ShockwaveArm", data);
         }
 
         private static AudioClip BuildShockwaveBlastClip()
         {
-            int samples = (int)(SampleRate * 0.62f);
+            const float dur = 1.38f;
+            int samples = (int)(SampleRate * dur);
             float[] data = new float[samples];
-            float lp = 0f;
+            float pLaser = 0f, pSub = 0f, pDome1 = 0f, pDome2 = 0f, lp1 = 0f;
+
             for (int i = 0; i < samples; i++)
             {
                 float t = i / (float)SampleRate;
-                float n = HashNoise(i * 23 + 11);
-                lp += (n - lp) * Mathf.Lerp(0.45f, 0.06f, t / 0.62f);
-                float subWave = Mathf.Sin(2f * Mathf.PI * (165f * Mathf.Exp(-t * 11f) + 38f) * t) * Mathf.Exp(-t * 6.0f);
-                float ring = Mathf.Sin(2f * Mathf.PI * 620f * t) * Mathf.Exp(-t * 14f) * 0.38f;
-                data[i] = SoftClip(subWave * 0.9f + lp * Mathf.Exp(-t * 8f) * 0.85f + ring);
+                // 1. Cột Laser Quỹ Đạo giáng từ bầu trời (Vertical Orbital Ion Sky-Beam Strike)
+                float fLaser = 3200f * Mathf.Exp(-t * 28f) + 140f;
+                pLaser += 2f * Mathf.PI * fLaser / SampleRate;
+                float laserEnv = Mathf.Sin(Mathf.Min(1f, t / 0.003f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 14.5f);
+                float skyBeam = (Mathf.Sin(pLaser) * 0.58f + Mathf.Sin(pLaser * 1.73f) * 0.26f) * laserEnv;
+
+                // 2. Cú nổ Sub-Bass Vòm Lục Giác 38cm (195Hz -> 34Hz)
+                float fSub = 195f * Mathf.Exp(-t * 13.5f) + 34f * Mathf.Exp(-t * 0.85f);
+                pSub += 2f * Mathf.PI * fSub / SampleRate;
+                float subEnv = Mathf.Sin(Mathf.Min(1f, t / 0.005f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 3.6f);
+                float subBoom = (Mathf.Sin(pSub) * 0.95f + 0.35f * Mathf.Sin(pSub * 2f) * Mathf.Exp(-t * 8f)) * subEnv;
+
+                // 3. Cộng hưởng Vòm Khiên Tổ Ong Lục Giác 3D
+                float fD1 = 285f * Mathf.Exp(-t * 2.2f) + 110f;
+                float fD2 = 570f * Mathf.Exp(-t * 2.8f) + 165f;
+                pDome1 += 2f * Mathf.PI * fD1 / SampleRate;
+                pDome2 += 2f * Mathf.PI * fD2 / SampleRate;
+                float domeEnv = Mathf.Sin(Mathf.Min(1f, t / 0.025f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 4.2f);
+                float domeWobble = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 16f * t);
+                float domeRes = (Mathf.Sin(pDome1) * 0.36f + Mathf.Sin(pDome2) * 0.22f) * domeEnv * domeWobble;
+
+                // 4. Sóng xung kích băng rộng + 12 tia sét cao thế EMP nổ lách tách
+                float n = HashNoise(i * 31 + 17);
+                float cutoff = 0.55f * Mathf.Exp(-t * 5.5f) + 0.045f;
+                lp1 += (n - lp1) * cutoff;
+                float roar = lp1 * Mathf.Exp(-t * 5.2f) * 0.72f;
+                float arcGate = Mathf.Max(0f, Mathf.Sin(2f * Mathf.PI * 43f * t + Mathf.Sin(t * 95f) * 2.5f) - 0.58f) * 2.4f;
+                float arcCrackle = (n - lp1) * arcGate * Mathf.Exp(-t * 3.2f) * 0.52f;
+
+                float fadeOut = Mathf.Clamp01((dur - t) / 0.14f);
+                data[i] = SoftClip((skyBeam + subBoom + domeRes + roar + arcCrackle) * fadeOut * 1.08f);
             }
             return CreateClip("Skill_ShockwaveBlast", data);
         }
@@ -886,35 +1071,91 @@ namespace Game.Billiards.Skills
             return CreateClip("Skill_MirageFog", data);
         }
 
-        // ---- #11. Hoán Vị Không Gian (Chọn bi & Dịch chuyển cổng không gian) ----
+        // ---- #11. Hoán Vị Không Gian (Ma Trận Số Hóa Voxel — Bản 01) ----
         private static AudioClip BuildQuantumSelectClip()
         {
-            int samples = (int)(SampleRate * 0.18f);
+            const float dur = 0.42f;
+            int samples = (int)(SampleRate * dur);
             float[] data = new float[samples];
+            float[] nTimes = { 0.0f, 0.045f, 0.090f, 0.135f };
+            float[] nFreqs = { 1046.50f, 1567.98f, 2093.00f, 2637.02f };
             for (int i = 0; i < samples; i++)
             {
                 float t = i / (float)SampleRate;
-                float env = Mathf.Exp(-t * 24f);
-                data[i] = SoftClip(Mathf.Sin(2f * Mathf.PI * 987.77f * t) * env * 0.65f);
+                float s = 0f;
+                for (int k = 0; k < nTimes.Length; k++)
+                {
+                    float dt = t - nTimes[k];
+                    if (dt >= 0f)
+                    {
+                        float env = Mathf.Exp(-dt * 22f);
+                        s += (Mathf.Sin(2f * Mathf.PI * nFreqs[k] * dt) * 0.34f + Mathf.Sin(2f * Mathf.PI * (nFreqs[k] * 0.5f) * dt) * 0.18f) * env;
+                    }
+                }
+                float sub = Mathf.Sin(2f * Mathf.PI * (280f * Mathf.Exp(-t * 35f) + 90f) * t) * Mathf.Exp(-t * 18f) * 0.45f;
+                data[i] = SoftClip((s + sub) * 1.05f);
             }
             return CreateClip("Skill_QuantumSelect", data);
         }
 
         private static AudioClip BuildQuantumSwapClip()
         {
-            int samples = (int)(SampleRate * 0.56f);
+            const float dur = 1.15f;
+            int samples = (int)(SampleRate * dur);
             float[] data = new float[samples];
-            float phase = 0f;
+            float phConduit = 0f, phSub = 0f, lp = 0f;
+            float[] grainTimes = { 0.01f, 0.035f, 0.06f, 0.085f, 0.11f, 0.14f, 0.17f, 0.21f, 0.25f, 0.29f, 0.33f, 0.37f, 0.41f, 0.45f, 0.49f, 0.52f };
+            float[] grainFreqs = { 2489.0f, 2217.5f, 1975.5f, 1661.2f, 1480.0f, 1244.5f, 1108.7f, 987.8f, 1108.7f, 1318.5f, 1480.0f, 1760.0f, 1975.5f, 2217.5f, 2637.0f, 3136.0f };
+
             for (int i = 0; i < samples; i++)
             {
                 float t = i / (float)SampleRate;
-                float u = t / 0.56f;
-                // Cổng không gian co lại rồi bung ra (V-shape frequency warp)
-                float warp = Mathf.Abs(u - 0.42f) * 2.2f;
-                float freq = 260f + 980f * warp * warp;
-                phase += 2f * Mathf.PI * freq / SampleRate;
-                float env = Mathf.Sin(u * Mathf.PI);
-                data[i] = SoftClip(Mathf.Sin(phase) * env * 0.78f);
+                float fadeOut = Mathf.Clamp01((dur - t) / 0.14f);
+
+                float grains = 0f;
+                for (int k = 0; k < grainTimes.Length; k++)
+                {
+                    float dt = t - grainTimes[k];
+                    if (dt >= 0f && dt <= 0.08f)
+                    {
+                        float gEnv = Mathf.Sin((dt / 0.08f) * Mathf.PI) * Mathf.Exp(-dt * 32f);
+                        grains += (Mathf.Sin(2f * Mathf.PI * grainFreqs[k] * dt) * 0.36f + Mathf.Sin(2f * Mathf.PI * (grainFreqs[k] * 1.5f) * dt) * 0.18f) * gEnv;
+                    }
+                }
+
+                float conduit = 0f;
+                if (t < 0.62f)
+                {
+                    float uC = Mathf.Clamp01(t / 0.56f);
+                    float envC = Mathf.Sin(uC * Mathf.PI);
+                    float fC = 180f + 640f * Mathf.Sin(uC * Mathf.PI) + 45f * Mathf.Sin(2f * Mathf.PI * 38f * t);
+                    phConduit += 2f * Mathf.PI * fC / SampleRate;
+                    conduit = (Mathf.Sin(phConduit) * 0.42f + Mathf.Sin(phConduit * 2f) * 0.24f) * envC;
+                }
+
+                float reconstruct = 0f;
+                if (t >= 0.48f)
+                {
+                    float rt = t - 0.48f;
+                    float rAtt = Mathf.Clamp01(rt / 0.008f);
+                    float fSub = 54f + 135f * Mathf.Exp(-rt * 28f);
+                    phSub += 2f * Mathf.PI * fSub / SampleRate;
+                    float subDrop = Mathf.Sin(phSub) * Mathf.Exp(-rt * 6.2f) * rAtt * 0.78f;
+
+                    float chEnv = rAtt * Mathf.Exp(-rt * 4.2f);
+                    float ch = (Mathf.Sin(2f * Mathf.PI * 369.99f * rt) * 0.30f
+                              + Mathf.Sin(2f * Mathf.PI * 554.37f * rt) * 0.28f
+                              + Mathf.Sin(2f * Mathf.PI * 739.99f * rt) * 0.26f
+                              + Mathf.Sin(2f * Mathf.PI * 932.33f * rt) * 0.22f
+                              + Mathf.Sin(2f * Mathf.PI * 1108.73f * rt) * Mathf.Exp(-rt * 6.5f) * 0.18f) * chEnv;
+                    reconstruct = subDrop + ch;
+                }
+
+                float n = HashNoise(i * 19 + 7);
+                lp += (n - lp) * 0.25f;
+                float whoosh = t < 0.56f ? lp * Mathf.Sin((t / 0.56f) * Mathf.PI) * 0.42f : 0f;
+
+                data[i] = SoftClip((grains + conduit + reconstruct + whoosh) * fadeOut * 1.06f);
             }
             return CreateClip("Skill_QuantumSwap", data);
         }

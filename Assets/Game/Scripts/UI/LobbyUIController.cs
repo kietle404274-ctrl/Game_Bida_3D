@@ -80,7 +80,13 @@ namespace Game.Billiards.UI
             StyleModals();
             SetupTableSelectorForModals();
             SetupOnlineConfigPopup();
-            if (onlineRoomUI != null) onlineRoomUI.SetupRoomView(roomConfigButton);
+            if (onlineRoomUI != null)
+            {
+                onlineRoomUI.SetupRoomView(roomConfigButton);
+                onlineRoomUI.OnConnectionBlocked -= HandleOnlineConnectionBlocked;
+                onlineRoomUI.OnConnectionBlocked += HandleOnlineConnectionBlocked;
+            }
+            EnsureNetworkAlertModal();
             StyleQuitButtons();
             SetupButtonListeners();
             ApplyHoverEffects();
@@ -95,8 +101,13 @@ namespace Game.Billiards.UI
 
         private void OnDestroy()
         {
+            if (onlineRoomUI != null)
+            {
+                onlineRoomUI.OnConnectionBlocked -= HandleOnlineConnectionBlocked;
+            }
             LocalizationManager.OnLanguageChanged -= RefreshAllLocalizedTexts;
             PlayerProfile.OnChanged -= RefreshProfileViews;
+            DisplayGraphicsSettings.OnSettingsChanged -= HandleDisplayGraphicsSettingsChanged;
         }
 
         private DifficultyCardUI[] difficultyCards;
@@ -197,7 +208,7 @@ namespace Game.Billiards.UI
             {
                 if (b == null) continue;
 
-                if (b == diffEasyButton || b == diffNormalButton || b == diffHardButton || b.GetComponentInParent<MusicTrackCarouselUI>() != null || b.gameObject.name == "SelectedTableBox" || b.gameObject.name == "TabWheel" || b.gameObject.name == "TabLag" || (b.transform.parent != null && b.transform.parent.name == "TabsBar"))
+                if (b == diffEasyButton || b == diffNormalButton || b == diffHardButton || b == networkAlertRetryButton || b == networkAlertCloseButton || b.GetComponentInParent<MusicTrackCarouselUI>() != null || b.GetComponentInParent<OptionCarouselUI>() != null || b.gameObject.name == "SelectedTableBox" || b.gameObject.name == "TabWheel" || b.gameObject.name == "TabLag" || (b.transform.parent != null && b.transform.parent.name == "TabsBar"))
                 {
                     continue; // thẻ độ khó / nút mũi tên chọn nhạc / tab chọn chế độ phá bi / tab luật chơi tự xử lý màu selected & hover
                 }
@@ -632,6 +643,9 @@ namespace Game.Billiards.UI
             NetworkManager.Instance.UpdateRoomSettings(s);
         }
 
+        private const float IdlePhotonDisconnectDelay = 20f;
+        private float idlePhotonCcuTimer;
+
         private void Update()
         {
             // Nút cấu hình chỉ hiện cho chủ phòng khi đang ở trong phòng
@@ -639,6 +653,52 @@ namespace Game.Billiards.UI
             {
                 bool show = NetworkManager.Instance.IsInRoom && NetworkManager.Instance.IsMaster;
                 if (roomConfigButton.gameObject.activeSelf != show) roomConfigButton.gameObject.SetActive(show);
+            }
+
+            // Thu hồi thông minh slot CCU Photon khi người chơi đã đóng bảng Online ở sảnh quá 20 giây (không ở trong phòng)
+            bool isOnlineUiOpen = onlineModalRoot != null && onlineModalRoot.activeInHierarchy;
+            if (!isOnlineUiOpen &&
+                !Photon.Pun.PhotonNetwork.InRoom &&
+                Photon.Pun.PhotonNetwork.NetworkClientState != Photon.Realtime.ClientState.Disconnected &&
+                Photon.Pun.PhotonNetwork.NetworkClientState != Photon.Realtime.ClientState.Disconnecting)
+            {
+                idlePhotonCcuTimer += Time.unscaledDeltaTime;
+                if (idlePhotonCcuTimer >= IdlePhotonDisconnectDelay)
+                {
+                    idlePhotonCcuTimer = 0f;
+                    if (NetworkManager.Instance != null)
+                    {
+                        NetworkManager.Instance.DisconnectIfIdle("LobbyIdle20s");
+                    }
+                    else
+                    {
+                        Photon.Pun.PhotonNetwork.Disconnect();
+                    }
+                }
+            }
+            else
+            {
+                idlePhotonCcuTimer = 0f;
+            }
+
+            if (networkAlertShakeTimer > 0f && networkAlertCardRt != null)
+            {
+                networkAlertShakeTimer = Mathf.Max(0f, networkAlertShakeTimer - Time.unscaledDeltaTime);
+                float phase = (0.28f - networkAlertShakeTimer) * 52f;
+                float amp = (networkAlertShakeTimer / 0.28f) * 10f;
+                networkAlertCardRt.anchoredPosition = new Vector2(Mathf.Sin(phase) * amp, 0f);
+            }
+
+            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (networkAlertModal != null && networkAlertModal.activeSelf)
+                {
+                    CloseNetworkAlertModal();
+                }
+                else if (avatarPicker != null && avatarPicker.activeSelf)
+                {
+                    CloseAvatarPicker();
+                }
             }
         }
 
@@ -804,6 +864,8 @@ namespace Game.Billiards.UI
         private Dropdown languageDropdown;
         private Text languageLabel;
         private MusicTrackCarouselUI musicTrackCarousel;
+        private Text graphicsQualityLabel;
+        private OptionCarouselUI graphicsQualityCarousel;
 
         private void EnsureLanguageDropdown()
         {
@@ -887,10 +949,6 @@ namespace Game.Billiards.UI
                         {
                             languageDropdown.captionText.text = LocalizationManager.LanguageNames[index];
                         }
-                        if (Audio.AudioManager.Instance != null)
-                        {
-                            Audio.AudioManager.Instance.PlayButtonClick();
-                        }
                     });
                 }
             }
@@ -958,47 +1016,106 @@ namespace Game.Billiards.UI
         /// Thêm khu vực Hồ sơ vào modal Cài đặt: ô nhập tên (ngắn) + ảnh đại diện đang chọn + nút "ĐỔI ẢNH" mở popup chọn avatar.
         /// Đây là nơi duy nhất để đổi tên/avatar; các ô tên ở modal độ khó và sảnh online chỉ hiển thị.
         /// </summary>
+        private Text EnsureSettingsLabelAt(Transform root, string objName, Vector2 pos, Vector2 size, string locKey)
+        {
+            Transform existing = root.Find(objName);
+            if (existing != null)
+            {
+                PlaceCenter((RectTransform)existing, pos, size);
+                return existing.GetComponent<Text>();
+            }
+
+            GameObject go = new GameObject(objName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            go.layer = root.gameObject.layer;
+            go.transform.SetParent(root, false);
+            PlaceCenter(go.GetComponent<RectTransform>(), pos, size);
+
+            Text txt = go.GetComponent<Text>();
+            Text sample = root.GetComponentInChildren<Text>(true);
+            txt.font = sample != null ? sample.font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            txt.fontSize = 13;
+            txt.fontStyle = FontStyle.Bold;
+            txt.alignment = TextAnchor.MiddleLeft;
+            txt.color = new Color(0.58f, 0.72f, 0.92f, 1f);
+            txt.text = LocalizationManager.Get(locKey);
+            txt.raycastTarget = false;
+            LobbyModalStyler.StyleSectionLabel(txt);
+            return txt;
+        }
+
         private void EnsureProfileSettings()
         {
             if (settingsModalRoot == null) return;
             Transform root = settingsModalRoot.transform;
 
+            const float modalHeight = 720f;
             RectTransform modalRt = settingsModalRoot.GetComponent<RectTransform>();
-            if (modalRt != null) modalRt.sizeDelta = new Vector2(modalRt.sizeDelta.x, 640f);
+            if (modalRt != null) modalRt.sizeDelta = new Vector2(modalRt.sizeDelta.x, modalHeight);
 
-            // Sắp lại các mục cũ để nhường chỗ cho khu vực Hồ sơ ở trên cùng
-            SetAnchoredY(root, "Title", 275f);
-            SetAnchoredY(root, "LblMaster", 100f);
-            SetAnchoredY(root, "SldMaster", 65f);
-            SetAnchoredY(root, "LblMusic", 22f);
-            SetAnchoredY(root, "SldMusic", -13f);
-            SetAnchoredY(root, "LblSFX", -58f);
-            SetAnchoredY(root, "SldSFX", -93f);
-            SetAnchoredY(root, "LblLanguage", -138f);
-            SetAnchoredY(root, "LanguageDropdown", -181f);
-            SetAnchoredY(root, "BtnCloseSettings", -258f);
+            Transform accentTop = root.Find("AccentTop");
+            if (accentTop is RectTransform atRt && Mathf.Approximately(atRt.anchorMin.y, 0.5f) && Mathf.Approximately(atRt.anchorMax.y, 0.5f))
+            {
+                atRt.anchoredPosition = new Vector2(0f, (modalHeight - 4f) * 0.5f);
+            }
+
+            // Sắp lại bố cục cân đối cho Hồ sơ + Âm thanh + Đồ họa & Hiển thị + Độ phân giải & Ngôn ngữ
+            SetAnchoredY(root, "Title", 312f);
+            SetAnchoredY(root, "LblMaster", 146f);
+            SetAnchoredY(root, "SldMaster", 114f);
+            SetAnchoredY(root, "LblMusic", 74f);
+            SetAnchoredY(root, "SldMusic", 42f);
+            SetAnchoredY(root, "LblSFX", 2f);
+            SetAnchoredY(root, "SldSFX", -30f);
+
+            // Nút [ĐÓNG] căn giữa cân đối ở hàng cuối
+            if (closeSettingsModalButton != null)
+            {
+                PlaceCenter((RectTransform)closeSettingsModalButton.transform, new Vector2(0f, -292f), new Vector2(260f, 45f));
+                ConfigureCompactHudButton(closeSettingsModalButton, LocalizationManager.Get("settings_close"), 15);
+            }
+            Transform oldCreditsBtn = root.Find("BtnCredits");
+            if (oldCreditsBtn != null) oldCreditsBtn.gameObject.SetActive(false);
+            Transform oldCreditsModal = root.Find("CreditsModal");
+            if (oldCreditsModal != null) oldCreditsModal.gameObject.SetActive(false);
 
             // Thu gọn thanh âm lượng nhạc bên trái (-220..+56) và đặt bộ chọn Nhạc nền 1 / Nhạc nền 2 kế bên (+68..+220)
             Transform sldMusicT = root.Find("SldMusic");
             if (sldMusicT != null)
             {
-                PlaceCenter((RectTransform)sldMusicT, new Vector2(-82f, -13f), new Vector2(276f, 25f));
+                PlaceCenter((RectTransform)sldMusicT, new Vector2(-82f, 42f), new Vector2(276f, 25f));
             }
-            EnsureMusicTrackDropdown(root);
+            EnsureMusicTrackDropdown(root, 42f);
 
-            profileNameLabel = EnsureSettingsLabel(root, "LblPlayerName", 215f, "settings_player_name");
+            // Hàng Chất lượng hình ảnh (Thấp / Trung bình / Cao) & Chế độ hiển thị (2 cột song song từ -220 đến +220)
+            EnsureDisplayAndGraphicsControls(root);
+
+            // Hàng dưới căn giữa toàn chiều rộng: Ngôn ngữ (440px thoáng đẹp, dễ đọc)
+            Transform lblLangT = root.Find("LblLanguage");
+            if (lblLangT is RectTransform lblLangRt)
+            {
+                PlaceCenter(lblLangRt, new Vector2(0f, -150f), new Vector2(440f, 24f));
+            }
+            Transform langDropT = root.Find("LanguageDropdown");
+            if (langDropT is RectTransform langDropRt)
+            {
+                PlaceCenter(langDropRt, new Vector2(0f, -188f), new Vector2(440f, 42f));
+            }
+
+            profileNameLabel = EnsureSettingsLabel(root, "LblPlayerName", 258f, "settings_player_name");
+            if (profileNameLabel != null) SetAnchoredY(root, "LblPlayerName", 258f);
 
             // Ô nhập tên (ngắn): nhân bản từ ô tên chưa được làm đẹp ở modal độ khó (được style cùng các popup sau đó)
             Transform existingInput = root.Find("ProfileNameInput");
             if (existingInput != null)
             {
+                PlaceCenter((RectTransform)existingInput, new Vector2(-110f, 204f), new Vector2(220f, 44f));
                 profileNameInput = existingInput.GetComponent<InputField>();
             }
             else if (playerNameInput != null)
             {
                 GameObject go = Instantiate(playerNameInput.gameObject, root);
                 go.name = "ProfileNameInput";
-                PlaceCenter(go.GetComponent<RectTransform>(), new Vector2(-110f, 160f), new Vector2(220f, 44f));
+                PlaceCenter(go.GetComponent<RectTransform>(), new Vector2(-110f, 204f), new Vector2(220f, 44f));
 
                 profileNameInput = go.GetComponent<InputField>();
                 profileNameInput.interactable = true;
@@ -1014,7 +1131,7 @@ namespace Game.Billiards.UI
             {
                 GameObject pv = new GameObject("AvatarPreview", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
                 pv.transform.SetParent(root, false);
-                PlaceCenter(pv.GetComponent<RectTransform>(), new Vector2(66f, 160f), new Vector2(84f, 84f));
+                PlaceCenter(pv.GetComponent<RectTransform>(), new Vector2(66f, 204f), new Vector2(84f, 84f));
                 avatarPreview = pv.GetComponent<Image>();
                 avatarPreview.preserveAspect = true;
                 avatarPreview.sprite = AvatarLibrary.Get(PlayerProfile.AvatarIndex);
@@ -1039,7 +1156,9 @@ namespace Game.Billiards.UI
             }
             else
             {
-                avatarPreview = root.Find("AvatarPreview").GetComponent<Image>();
+                Transform pvT = root.Find("AvatarPreview");
+                PlaceCenter((RectTransform)pvT, new Vector2(66f, 204f), new Vector2(84f, 84f));
+                avatarPreview = pvT.GetComponent<Image>();
             }
 
             // Nút ĐỔI ẢNH (nhân bản từ nút Đóng để giữ đúng phong cách HUD)
@@ -1048,24 +1167,83 @@ namespace Game.Billiards.UI
                 changeAvatarButton = Instantiate(closeSettingsModalButton, root);
                 changeAvatarButton.name = "BtnChangeAvatar";
                 changeAvatarButton.onClick.RemoveAllListeners();
-                PlaceCenter((RectTransform)changeAvatarButton.transform, new Vector2(170f, 160f), new Vector2(92f, 34f));
+                PlaceCenter((RectTransform)changeAvatarButton.transform, new Vector2(170f, 204f), new Vector2(92f, 34f));
                 ReplaceHudButtonIcon(changeAvatarButton, LocalizationManager.Get("settings_change_avatar"), 12);
                 changeAvatarButton.onClick.AddListener(OpenAvatarPicker);
             }
+            else if (root.Find("BtnChangeAvatar") != null)
+            {
+                PlaceCenter((RectTransform)root.Find("BtnChangeAvatar"), new Vector2(170f, 204f), new Vector2(92f, 34f));
+            }
 
             BuildAvatarPicker(root);
+            if (avatarPicker != null) avatarPicker.transform.SetAsLastSibling();
 
             PlayerProfile.OnChanged -= RefreshProfileViews;
             PlayerProfile.OnChanged += RefreshProfileViews;
+            DisplayGraphicsSettings.OnSettingsChanged -= HandleDisplayGraphicsSettingsChanged;
+            DisplayGraphicsSettings.OnSettingsChanged += HandleDisplayGraphicsSettingsChanged;
             RefreshProfileViews();
         }
 
-        private void EnsureMusicTrackDropdown(Transform settingsRoot)
+        private void EnsureMusicTrackDropdown(Transform settingsRoot, float yPos = 42f)
         {
             if (settingsRoot == null) return;
             Text sample = settingsRoot.GetComponentInChildren<Text>(true);
             Font font = sample != null ? sample.font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            musicTrackCarousel = MusicTrackCarouselUI.Create(settingsRoot, "MusicTrackDropdown", font, new Vector2(144f, -13f), new Vector2(152f, 34f));
+            musicTrackCarousel = MusicTrackCarouselUI.Create(settingsRoot, "MusicTrackDropdown", font, new Vector2(144f, yPos), new Vector2(152f, 34f));
+            if (musicTrackCarousel != null)
+            {
+                PlaceCenter((RectTransform)musicTrackCarousel.transform, new Vector2(144f, yPos), new Vector2(152f, 34f));
+            }
+        }
+
+        private void EnsureDisplayAndGraphicsControls(Transform settingsRoot)
+        {
+            if (settingsRoot == null) return;
+            Text sample = settingsRoot.GetComponentInChildren<Text>(true);
+            Font font = sample != null ? sample.font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            // Ẩn các thành phần Độ phân giải / Chế độ hiển thị cũ nếu từng tồn tại trong cây đối tượng
+            string[] deprecatedNames = { "LblResolution", "ResolutionCarousel", "LblDisplayMode", "DisplayModeCarousel" };
+            for (int i = 0; i < deprecatedNames.Length; i++)
+            {
+                Transform oldNode = settingsRoot.Find(deprecatedNames[i]);
+                if (oldNode != null) oldNode.gameObject.SetActive(false);
+            }
+
+            graphicsQualityLabel = EnsureSettingsLabelAt(settingsRoot, "LblGraphicsQuality", new Vector2(0f, -72f), new Vector2(440f, 24f), "settings_graphics");
+
+            Transform existingCarousel = settingsRoot.Find("GraphicsQualityCarousel");
+            if (existingCarousel != null)
+            {
+                PlaceCenter((RectTransform)existingCarousel, new Vector2(0f, -106f), new Vector2(440f, 38f));
+            }
+
+            graphicsQualityCarousel = OptionCarouselUI.Create(
+                settingsRoot,
+                "GraphicsQualityCarousel",
+                font,
+                new Vector2(0f, -106f),
+                new Vector2(440f, 38f),
+                () => DisplayGraphicsSettings.QualityTierCount,
+                () => DisplayGraphicsSettings.QualityTier,
+                DisplayGraphicsSettings.GetQualityLabel,
+                DisplayGraphicsSettings.SetQualityTier);
+        }
+
+        private void HandleDisplayGraphicsSettingsChanged()
+        {
+            RefreshDisplayAndGraphicsOptions(false);
+        }
+
+        private void RefreshDisplayAndGraphicsOptions(bool syncWindowMode = true)
+        {
+            if (graphicsQualityCarousel != null)
+            {
+                graphicsQualityCarousel.RefreshLocalization();
+                graphicsQualityCarousel.SyncFromSource(false);
+            }
         }
 
         private void RefreshMusicTrackDropdownOptions()
@@ -1160,12 +1338,34 @@ namespace Game.Billiards.UI
             RefreshProfileViews();
             avatarPicker.SetActive(true);
             avatarPicker.transform.SetAsLastSibling();
-            if (Audio.AudioManager.Instance != null) Audio.AudioManager.Instance.PlayButtonClick();
         }
 
         private void CloseAvatarPicker()
         {
             if (avatarPicker != null) avatarPicker.SetActive(false);
+        }
+
+        private static void ConfigureCompactHudButton(Button b, string label, int fontSize)
+        {
+            if (b == null) return;
+            foreach (Transform ch in b.transform)
+            {
+                if (ch.name == "Icon" || ch.name == "Q" || ch.name == "Glyph")
+                {
+                    ch.gameObject.SetActive(false);
+                }
+            }
+            foreach (Text t in b.GetComponentsInChildren<Text>(true))
+            {
+                if (t.gameObject.name == "Label")
+                {
+                    t.text = label;
+                    t.fontSize = fontSize;
+                    t.alignment = TextAnchor.MiddleCenter;
+                    t.rectTransform.offsetMin = new Vector2(0f, t.rectTransform.offsetMin.y);
+                    t.rectTransform.offsetMax = new Vector2(0f, t.rectTransform.offsetMax.y);
+                }
+            }
         }
 
         private void CreateAvatarButton(Transform parent, int index, Vector2 pos)
@@ -1208,7 +1408,6 @@ namespace Game.Billiards.UI
         private void OnAvatarPicked(int index)
         {
             PlayerProfile.SetAvatar(index);
-            if (Audio.AudioManager.Instance != null) Audio.AudioManager.Instance.PlayButtonClick();
         }
 
         /// <summary>Đồng bộ mọi nơi hiển thị tên/avatar (Cài đặt, popup chọn, modal độ khó) theo PlayerProfile.</summary>
@@ -1288,9 +1487,10 @@ namespace Game.Billiards.UI
                     Transform headerPanel = canvasRoot.Find("HeaderPanel");
                     if (headerPanel != null)
                     {
-                        SetChildText(headerPanel, "TitleText", LocalizationManager.Get("game_title"));
-                        SetChildText(headerPanel, "SubTitleText", LocalizationManager.Get("game_subtitle"));
+                        BrandLogoUI.AttachToLobbyHeader(headerPanel);
                     }
+                    AgeRatingBadgeUI.AttachToCanvas(canvasRoot);
+                    SupportDonateUI.AttachToCanvas(canvasRoot);
                 }
             }
             SetButtonText(playVsAIButton, LocalizationManager.Get("menu_play_ai"));
@@ -1306,13 +1506,22 @@ namespace Game.Billiards.UI
                 SetChildText(settingsModalRoot.transform, "LblMaster", LocalizationManager.Get("settings_master"));
                 SetChildText(settingsModalRoot.transform, "LblMusic", LocalizationManager.Get("settings_music"));
                 SetChildText(settingsModalRoot.transform, "LblSFX", LocalizationManager.Get("settings_sfx"));
-                if (languageLabel != null) languageLabel.text = LocalizationManager.Get("settings_language");
+                if (languageLabel != null)
+                {
+                    languageLabel.text = LocalizationManager.Get("settings_language");
+                    LobbyModalStyler.StyleSectionLabel(languageLabel);
+                }
+                if (graphicsQualityLabel != null)
+                {
+                    graphicsQualityLabel.text = LocalizationManager.Get("settings_graphics");
+                    LobbyModalStyler.StyleSectionLabel(graphicsQualityLabel);
+                }
                 if (profileNameLabel != null) profileNameLabel.text = LocalizationManager.Get("settings_player_name");
                 if (changeAvatarButton != null) ReplaceHudButtonIcon(changeAvatarButton, LocalizationManager.Get("settings_change_avatar"), 13);
                 if (avatarPickerTitle != null) avatarPickerTitle.text = LocalizationManager.Get("avatar_picker_title");
                 if (closePickerButton != null) SetButtonText(closePickerButton, LocalizationManager.Get("settings_close"));
                 if (profileNameInput != null && profileNameInput.placeholder is Text namePh) namePh.text = LocalizationManager.Get("settings_player_name_hint");
-                SetButtonText(closeSettingsModalButton, LocalizationManager.Get("settings_close"));
+                ConfigureCompactHudButton(closeSettingsModalButton, LocalizationManager.Get("settings_close"), 15);
                 if (languageDropdown != null)
                 {
                     languageDropdown.SetValueWithoutNotify(LocalizationManager.CurrentLanguageIndex);
@@ -1322,6 +1531,7 @@ namespace Game.Billiards.UI
                     }
                 }
                 RefreshMusicTrackDropdownOptions();
+                RefreshDisplayAndGraphicsOptions(false);
             }
 
             // Difficulty Modal
@@ -1418,6 +1628,7 @@ namespace Game.Billiards.UI
             {
                 SetButtonText(skillInfoButton, Skills.SkillLocalization.Get("skill_info_btn"));
             }
+            RefreshNetworkAlertTexts();
         }
 
         private static void SetButtonText(Button b, string val)
@@ -1536,11 +1747,27 @@ namespace Game.Billiards.UI
         {
             GameSession.LobbySkillModeSelected = skillMode;
             HideAllModals();
+
+            // Chốt chặn ngay từ cửa khi thiết bị không có kết nối mạng:
+            // Không mở sảnh Online / không xoay chờ vô ích, bật ngay Popup thông báo chuẩn HUD.
+            if (!NetworkManager.HasInternet)
+            {
+                if (Photon.Pun.PhotonNetwork.NetworkClientState != Photon.Realtime.ClientState.Disconnected)
+                {
+                    Photon.Pun.PhotonNetwork.Disconnect();
+                }
+                ShowNetworkAlertModal(NetworkAlertReason.NoInternet, skillMode);
+                return;
+            }
+
             RefreshOnlineConfigSummary();
             if (onlineRoomUI != null)
             {
                 onlineRoomUI.OpenOnlinePanel();
-                onlineRoomUI.RefreshAllLocalizedTexts();
+                if (onlineModalRoot != null && onlineModalRoot.activeSelf)
+                {
+                    onlineRoomUI.RefreshAllLocalizedTexts();
+                }
             }
             else
             {
@@ -1549,6 +1776,277 @@ namespace Game.Billiards.UI
             }
             if (skillInfoButton != null) skillInfoButton.gameObject.SetActive(skillMode);
             if (popupAimToggle != null) popupAimToggle.gameObject.SetActive(!skillMode);
+        }
+
+        // ---- Popup Cảnh Báo Không Có Kết Nối Mạng / Không Thể Kết Nối Máy Chủ (HUD Cyberpunk) ----
+
+        private GameObject networkAlertModal;
+        private RectTransform networkAlertCardRt;
+        private BorderProgressGraphic networkAlertFrameG;
+        private Image networkAlertBadgeImg;
+        private Text networkAlertBangTxt;
+        private Text networkAlertTitleText;
+        private Text networkAlertBodyText;
+        private Text networkAlertHintText;
+        private Button networkAlertRetryButton;
+        private Button networkAlertCloseButton;
+        private NetworkAlertReason lastAlertReason = NetworkAlertReason.NoInternet;
+        private bool lastAlertSkillMode;
+        private float networkAlertShakeTimer;
+
+        private void HandleOnlineConnectionBlocked(NetworkAlertReason reason)
+        {
+            ShowNetworkAlertModal(reason, GameSession.LobbySkillModeSelected);
+        }
+
+        private void ShowNetworkAlertModal(NetworkAlertReason reason, bool skillMode)
+        {
+            lastAlertReason = reason;
+            lastAlertSkillMode = skillMode;
+            EnsureNetworkAlertModal();
+            if (networkAlertModal == null) return;
+
+            RefreshNetworkAlertTexts();
+            if (networkAlertCardRt != null) networkAlertCardRt.anchoredPosition = Vector2.zero;
+            networkAlertShakeTimer = 0f;
+            networkAlertModal.SetActive(true);
+            networkAlertModal.transform.SetAsLastSibling();
+        }
+
+        private void CloseNetworkAlertModal()
+        {
+            if (networkAlertModal != null && networkAlertModal.activeSelf)
+            {
+                networkAlertModal.SetActive(false);
+            }
+        }
+
+        private void OnRetryNetworkAlertClicked()
+        {
+            if (!NetworkManager.HasInternet)
+            {
+                lastAlertReason = NetworkAlertReason.NoInternet;
+                RefreshNetworkAlertTexts();
+                networkAlertShakeTimer = 0.28f;
+                return;
+            }
+
+            if (networkAlertModal != null) networkAlertModal.SetActive(false);
+            OpenOnlineModalInMode(lastAlertSkillMode);
+        }
+
+        private void EnsureNetworkAlertModal()
+        {
+            if (networkAlertModal != null) return;
+
+            Transform modalsContainer = settingsModalRoot != null && settingsModalRoot.transform.parent != null
+                ? settingsModalRoot.transform.parent
+                : (onlineModalRoot != null && onlineModalRoot.transform.parent != null ? onlineModalRoot.transform.parent : transform);
+
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            networkAlertModal = new GameObject("NetworkAlertModal", typeof(RectTransform));
+            networkAlertModal.layer = modalsContainer.gameObject.layer;
+            networkAlertModal.transform.SetParent(modalsContainer, false);
+            PlaceCenter(networkAlertModal.GetComponent<RectTransform>(), Vector2.zero, new Vector2(680f, 360f));
+
+            // Lớp nền tối chặn click phía dưới
+            GameObject dim = new GameObject("Dim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            dim.layer = networkAlertModal.layer;
+            dim.transform.SetParent(networkAlertModal.transform, false);
+            dim.GetComponent<RectTransform>().sizeDelta = new Vector2(6000f, 4000f);
+            dim.GetComponent<Image>().color = new Color(0.01f, 0.02f, 0.06f, 0.85f);
+            dim.GetComponent<Button>().transition = Selectable.Transition.None;
+            dim.GetComponent<Button>().onClick.AddListener(CloseNetworkAlertModal);
+
+            // Container thân thẻ để hỗ trợ hiệu ứng rung nhẹ khi bấm Thử lại mà vẫn chưa bật mạng
+            GameObject cardHolder = new GameObject("CardHolder", typeof(RectTransform));
+            cardHolder.layer = networkAlertModal.layer;
+            cardHolder.transform.SetParent(networkAlertModal.transform, false);
+            networkAlertCardRt = cardHolder.GetComponent<RectTransform>();
+            PlaceCenter(networkAlertCardRt, Vector2.zero, new Vector2(680f, 360f));
+
+            GameObject card = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(SkewedPanelGraphic));
+            card.layer = networkAlertModal.layer;
+            card.transform.SetParent(cardHolder.transform, false);
+            RectTransform cr = card.GetComponent<RectTransform>();
+            cr.anchorMin = Vector2.zero; cr.anchorMax = Vector2.one; cr.offsetMin = Vector2.zero; cr.offsetMax = Vector2.zero;
+            SkewedPanelGraphic cardG = card.GetComponent<SkewedPanelGraphic>();
+            cardG.color = new Color(0.07f, 0.09f, 0.16f, 0.99f);
+            cardG.SetInsets(0f, 26f, 26f, 0f);
+            cardG.SetBottomDarken(0.45f);
+            cardG.raycastTarget = true;
+
+            GameObject frame = new GameObject("Frame", typeof(RectTransform), typeof(CanvasRenderer), typeof(BorderProgressGraphic));
+            frame.layer = networkAlertModal.layer;
+            frame.transform.SetParent(cardHolder.transform, false);
+            RectTransform fr = frame.GetComponent<RectTransform>();
+            fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one; fr.offsetMin = Vector2.zero; fr.offsetMax = Vector2.zero;
+            networkAlertFrameG = frame.GetComponent<BorderProgressGraphic>();
+            networkAlertFrameG.SetInsets(0f, 26f, 26f, 0f);
+            networkAlertFrameG.SetBaseColor(new Color(1f, 0.42f, 0.36f, 1f));
+            networkAlertFrameG.raycastTarget = false;
+
+            // Huy hiệu chấm than cảnh báo (!)
+            GameObject badge = new GameObject("WarnBadge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            badge.layer = networkAlertModal.layer;
+            badge.transform.SetParent(cardHolder.transform, false);
+            RectTransform brt = badge.GetComponent<RectTransform>();
+            brt.anchorMin = brt.anchorMax = new Vector2(0.5f, 1f);
+            brt.pivot = new Vector2(0.5f, 0.5f);
+            brt.anchoredPosition = new Vector2(0f, -54f);
+            brt.sizeDelta = new Vector2(58f, 58f);
+            networkAlertBadgeImg = badge.GetComponent<Image>();
+            networkAlertBadgeImg.sprite = AvatarLibrary.DotSprite;
+            networkAlertBadgeImg.color = new Color(0.95f, 0.32f, 0.28f, 1f);
+            networkAlertBadgeImg.raycastTarget = false;
+
+            GameObject bangGo = new GameObject("Bang", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            bangGo.layer = networkAlertModal.layer;
+            bangGo.transform.SetParent(badge.transform, false);
+            RectTransform bangRt = bangGo.GetComponent<RectTransform>();
+            bangRt.anchorMin = Vector2.zero; bangRt.anchorMax = Vector2.one; bangRt.offsetMin = Vector2.zero; bangRt.offsetMax = Vector2.zero;
+            networkAlertBangTxt = bangGo.GetComponent<Text>();
+            networkAlertBangTxt.font = font; networkAlertBangTxt.text = "!"; networkAlertBangTxt.fontSize = 38; networkAlertBangTxt.fontStyle = FontStyle.Bold;
+            networkAlertBangTxt.alignment = TextAnchor.MiddleCenter; networkAlertBangTxt.color = Color.white; networkAlertBangTxt.raycastTarget = false;
+
+            // Tiêu đề
+            GameObject tGo = new GameObject("Title", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            tGo.layer = networkAlertModal.layer;
+            tGo.transform.SetParent(cardHolder.transform, false);
+            RectTransform trt = tGo.GetComponent<RectTransform>();
+            trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 1f);
+            trt.pivot = new Vector2(0.5f, 0.5f);
+            trt.anchoredPosition = new Vector2(0f, -110f);
+            trt.sizeDelta = new Vector2(610f, 36f);
+            networkAlertTitleText = tGo.GetComponent<Text>();
+            networkAlertTitleText.font = font; networkAlertTitleText.fontSize = 23; networkAlertTitleText.fontStyle = FontStyle.Bold;
+            networkAlertTitleText.alignment = TextAnchor.MiddleCenter; networkAlertTitleText.color = new Color(1f, 0.52f, 0.45f, 1f);
+            networkAlertTitleText.raycastTarget = false;
+
+            // Nội dung giải thích
+            GameObject bGo = new GameObject("Body", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            bGo.layer = networkAlertModal.layer;
+            bGo.transform.SetParent(cardHolder.transform, false);
+            RectTransform bodyRt = bGo.GetComponent<RectTransform>();
+            bodyRt.anchorMin = bodyRt.anchorMax = new Vector2(0.5f, 0.5f);
+            bodyRt.pivot = new Vector2(0.5f, 0.5f);
+            bodyRt.anchoredPosition = new Vector2(0f, -4f);
+            bodyRt.sizeDelta = new Vector2(600f, 76f);
+            networkAlertBodyText = bGo.GetComponent<Text>();
+            networkAlertBodyText.font = font; networkAlertBodyText.fontSize = 16; networkAlertBodyText.fontStyle = FontStyle.Normal;
+            networkAlertBodyText.alignment = TextAnchor.MiddleCenter; networkAlertBodyText.color = new Color(0.92f, 0.96f, 1f, 1f);
+            networkAlertBodyText.lineSpacing = 1.28f;
+            networkAlertBodyText.raycastTarget = false;
+
+            // Dòng gợi ý hành động (có thể chơi với AI ngoại tuyến)
+            GameObject hGo = new GameObject("Hint", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            hGo.layer = networkAlertModal.layer;
+            hGo.transform.SetParent(cardHolder.transform, false);
+            RectTransform hrt = hGo.GetComponent<RectTransform>();
+            hrt.anchorMin = hrt.anchorMax = new Vector2(0.5f, 0f);
+            hrt.pivot = new Vector2(0.5f, 0.5f);
+            hrt.anchoredPosition = new Vector2(0f, 102f);
+            hrt.sizeDelta = new Vector2(610f, 34f);
+            networkAlertHintText = hGo.GetComponent<Text>();
+            networkAlertHintText.font = font; networkAlertHintText.fontSize = 14; networkAlertHintText.fontStyle = FontStyle.Bold;
+            networkAlertHintText.alignment = TextAnchor.MiddleCenter; networkAlertHintText.color = new Color(0.35f, 0.88f, 1f, 1f);
+            networkAlertHintText.raycastTarget = false;
+
+            // 2 nút hành động: [THỬ LẠI] và [QUAY LẠI [ESC]]
+            networkAlertRetryButton = Skills.SkillUiKit.NewButton("BtnNetworkRetry", cardHolder.transform,
+                LocalizationManager.Get("net_btn_retry"),
+                new Vector2(0.5f, 0f), new Vector2(-128f, 42f), new Vector2(228f, 44f),
+                new Color(0.14f, 0.54f, 0.34f, 1f), new Color(0.35f, 0.96f, 0.62f, 1f),
+                OnRetryNetworkAlertClicked, 15, Color.white);
+
+            networkAlertCloseButton = Skills.SkillUiKit.NewButton("BtnNetworkClose", cardHolder.transform,
+                LocalizationManager.Get("net_btn_close"),
+                new Vector2(0.5f, 0f), new Vector2(128f, 42f), new Vector2(228f, 44f),
+                new Color(0.18f, 0.27f, 0.42f, 1f), new Color(0.45f, 0.78f, 1f, 1f),
+                CloseNetworkAlertModal, 15, Color.white);
+
+            networkAlertModal.SetActive(false);
+        }
+
+        private void RefreshNetworkAlertTexts()
+        {
+            if (networkAlertModal == null) return;
+
+            string modeLabel = lastAlertSkillMode
+                ? Skills.SkillLocalization.Get("skill_mode_btn")
+                : LocalizationManager.Get("menu_play_online");
+
+            bool isServerFull = lastAlertReason == NetworkAlertReason.ServerFull;
+            if (networkAlertFrameG != null)
+            {
+                networkAlertFrameG.SetBaseColor(isServerFull
+                    ? new Color(1f, 0.72f, 0.22f, 1f)
+                    : new Color(1f, 0.42f, 0.36f, 1f));
+            }
+            if (networkAlertBadgeImg != null)
+            {
+                networkAlertBadgeImg.color = isServerFull
+                    ? new Color(0.96f, 0.65f, 0.12f, 1f)
+                    : new Color(0.95f, 0.32f, 0.28f, 1f);
+            }
+            if (networkAlertBangTxt != null)
+            {
+                networkAlertBangTxt.color = isServerFull
+                    ? new Color(0.10f, 0.06f, 0.02f, 1f)
+                    : Color.white;
+            }
+            if (networkAlertTitleText != null)
+            {
+                networkAlertTitleText.color = isServerFull
+                    ? new Color(1f, 0.84f, 0.30f, 1f)
+                    : new Color(1f, 0.52f, 0.45f, 1f);
+
+                switch (lastAlertReason)
+                {
+                    case NetworkAlertReason.ServerFull:
+                        networkAlertTitleText.text = LocalizationManager.Get("net_server_full_title");
+                        break;
+                    case NetworkAlertReason.ServerUnreachable:
+                        networkAlertTitleText.text = LocalizationManager.Get("net_server_unreachable_title");
+                        break;
+                    case NetworkAlertReason.LostInLobby:
+                        networkAlertTitleText.text = LocalizationManager.Get("net_lost_lobby_title");
+                        break;
+                    default:
+                        networkAlertTitleText.text = LocalizationManager.Get("net_offline_title");
+                        break;
+                }
+            }
+
+            if (networkAlertBodyText != null)
+            {
+                switch (lastAlertReason)
+                {
+                    case NetworkAlertReason.ServerFull:
+                        networkAlertBodyText.text = LocalizationManager.Format("net_server_full_body", modeLabel);
+                        break;
+                    case NetworkAlertReason.ServerUnreachable:
+                        networkAlertBodyText.text = LocalizationManager.Format("net_server_unreachable_body", modeLabel);
+                        break;
+                    case NetworkAlertReason.LostInLobby:
+                        networkAlertBodyText.text = LocalizationManager.Format("net_lost_lobby_body", modeLabel);
+                        break;
+                    default:
+                        networkAlertBodyText.text = LocalizationManager.Format("net_offline_body", modeLabel);
+                        break;
+                }
+            }
+
+            if (networkAlertHintText != null)
+            {
+                networkAlertHintText.text = isServerFull
+                    ? LocalizationManager.Get("net_server_full_hint")
+                    : LocalizationManager.Get("net_offline_hint");
+            }
+
+            if (networkAlertRetryButton != null) SetButtonText(networkAlertRetryButton, LocalizationManager.Get("net_btn_retry"));
+            if (networkAlertCloseButton != null) SetButtonText(networkAlertCloseButton, LocalizationManager.Get("net_btn_close"));
         }
 
         private Button skillModeMenuButton;
@@ -1593,7 +2091,6 @@ namespace Game.Billiards.UI
                     skillInfoButton.onClick.RemoveAllListeners();
                     skillInfoButton.onClick.AddListener(() =>
                     {
-                        if (Audio.AudioManager.Instance != null) Audio.AudioManager.Instance.PlayButtonClick();
                         Skills.SkillLibraryUI.Open(null);
                     });
                     TintToAmber(info);
@@ -1631,6 +2128,7 @@ namespace Game.Billiards.UI
             RefreshProfileViews();
             LoadAudioSettings();
             RefreshMusicTrackDropdownOptions();
+            RefreshDisplayAndGraphicsOptions(true);
             if (settingsModalRoot != null) settingsModalRoot.SetActive(true);
         }
 
@@ -1916,6 +2414,8 @@ namespace Game.Billiards.UI
             if (difficultyModalRoot != null) difficultyModalRoot.SetActive(false);
             if (onlineRoomUI != null) onlineRoomUI.CloseOnlinePanel();
             if (onlineModalRoot != null) onlineModalRoot.SetActive(false);
+            if (avatarPicker != null) avatarPicker.SetActive(false);
+            if (networkAlertModal != null) networkAlertModal.SetActive(false);
             if (settingsModalRoot != null) settingsModalRoot.SetActive(false);
             if (rulesModalRoot != null) rulesModalRoot.SetActive(false);
             if (quitConfirmModalRoot != null) quitConfirmModalRoot.SetActive(false);

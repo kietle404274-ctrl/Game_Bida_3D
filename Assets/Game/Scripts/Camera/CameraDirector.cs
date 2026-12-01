@@ -127,6 +127,8 @@ namespace Game.Billiards.Camera
         private float totalShakeDuration = 0f;
         private float currentShakeIntensity = 0f;
 
+        private Match.BallManager cachedBallManager;
+
         public CameraState CurrentState => currentState;
         public UnityEngine.Camera MainCamera
         {
@@ -168,11 +170,20 @@ namespace Game.Billiards.Camera
             }
         }
 
+        private Match.BallManager GetBallManager()
+        {
+            if (cachedBallManager == null)
+            {
+                cachedBallManager = FindObjectOfType<Match.BallManager>();
+            }
+            return cachedBallManager;
+        }
+
         private void Start()
         {
+            var ballMgr = GetBallManager();
             if (cueBallTarget == null)
             {
-                var ballMgr = FindObjectOfType<Match.BallManager>();
                 if (ballMgr != null && ballMgr.CueBall != null)
                 {
                     SetCueBallTarget(ballMgr.CueBall.transform);
@@ -366,8 +377,10 @@ namespace Game.Billiards.Camera
             Physics.TableWrapper tableWrapper = null,
             Physics.PhysicsConfig physicsConfig = null)
         {
-            if (ballManager == null)
-                ballManager = FindObjectOfType<Match.BallManager>();
+            if (ballManager != null)
+                cachedBallManager = ballManager;
+            else
+                ballManager = GetBallManager();
             if (ballManager == null)
             {
                 ClearPocketCameraLock();
@@ -621,6 +634,73 @@ namespace Game.Billiards.Camera
             // Chá»‰ lÆ°á»›t mÆ°á»£t tá»›i Ä‘iá»ƒm neo Ä‘Ã£ chá»‘t rá»“i Ä‘á»©ng yÃªn, khÃ´ng theo bi cÃ¡i
             mainCamera.transform.position = Vector3.Lerp(mainCamera.transform.position, followAnchorPosition, Time.deltaTime * followSmoothSpeed);
             mainCamera.transform.rotation = Quaternion.Slerp(mainCamera.transform.rotation, followAnchorRotation, Time.deltaTime * followSmoothSpeed);
+
+            // Khi có bất kỳ bi nào đang lăn ra khỏi góc nhìn của camera người đánh -> chuyển CÁI RỤP (0s, không animation) sang góc nhìn người xem toàn bàn
+            if (HasMovingBallOutsideShotFollowView())
+            {
+                SnapToSpectatorCameraImmediate();
+            }
+        }
+
+        /// <summary>
+        /// Kiểm tra xem có quả bi nào đang thực sự lăn trên bàn nhưng đã lọt ra ngoài khung hình (góc khuất) của camera người đánh hay không.
+        /// </summary>
+        private bool HasMovingBallOutsideShotFollowView()
+        {
+            if (mainCamera == null) return false;
+            var ballMgr = GetBallManager();
+            if (ballMgr == null) return false;
+
+            var balls = ballMgr.AllBalls;
+            if (balls == null) return false;
+
+            const float minMovingSpeedSqr = 0.04f * 0.04f; // >= 4 cm/s: bỏ qua bi đứng yên hoặc rung vi mô
+            float minSurfaceY = tableCenter.y - 0.12f;
+
+            for (int i = 0; i < balls.Length; i++)
+            {
+                var ball = balls[i];
+                if (ball == null || ball.IsPocketed || !ball.gameObject.activeInHierarchy)
+                    continue;
+
+                var rb = ball.Rigidbody;
+                if (rb == null || rb.isKinematic || rb.velocity.sqrMagnitude < minMovingSpeedSqr)
+                    continue;
+
+                Vector3 ballPos = ball.transform.position;
+                if (ballPos.y < minSurfaceY)
+                    continue;
+
+                Vector3 vp = mainCamera.WorldToViewportPoint(ballPos);
+                if (vp.z <= 0.15f || vp.x < 0.015f || vp.x > 0.985f || vp.y < 0.02f || vp.y > 0.97f)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Chuyển TỨC THÌ ("cái rụp", 0 frame, không nội suy Lerp/Slerp) sang góc nhìn toàn bàn như người xem.
+        /// Chỉ dùng riêng cho tình huống bi đang lăn vượt ra khỏi góc khuất của ShotFollow.
+        /// </summary>
+        private void SnapToSpectatorCameraImmediate()
+        {
+            if (pocketCameraLockedForShot && currentState == CameraState.PocketCloseup)
+                return;
+
+            RestoreCameraLensIfNeeded();
+            float sign = opponentViewFromFootEnd ? -1f : 1f;
+            opponentViewPosition = new Vector3(tableCenter.x + sign * opponentCamOffsetX, opponentCamHeight, tableCenter.z);
+            opponentViewRotation = Quaternion.LookRotation(tableCenter - opponentViewPosition, Vector3.up);
+
+            currentState = CameraState.OpponentView;
+
+            if (mainCamera != null)
+            {
+                mainCamera.transform.SetPositionAndRotation(opponentViewPosition, opponentViewRotation);
+            }
         }
 
         private void UpdateTopDownCamera()

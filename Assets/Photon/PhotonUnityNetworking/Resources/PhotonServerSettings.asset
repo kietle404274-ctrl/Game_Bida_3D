@@ -16,7 +16,7 @@ MonoBehaviour:
     AppIdRealtime: c024b0b0-6422-4464-8421-8ec5e79b99f5
     AppIdFusion: 
     AppIdChat: 
-    AppIdVoice: 
+    AppIdVoice: b0d98bf4-b30e-4656-a22f-a4de275bb5c6
     AppIdVideo: 
     AppVersion: 1.0.0
     UseNameServer: 1
@@ -35,11 +35,11 @@ MonoBehaviour:
   RunInBackground: 1
   StartInOfflineMode: 0
   RpcList:
+  - CantHearYou
+  - ChangeColour
+  - HeresWhy
   - ClickRpc
   - DestroyRpc
-  - DestroySpaceship
-  - Fire
-  - RespawnSpaceship
   DisableAutoOpenWizard: 1
   ShowSettings: 0
   DevRegionSetOnce: 0

@@ -93,28 +93,10 @@ namespace Game.Billiards.Editor
             GameObject canvasGo = UIBuilderUtilities.CreateCanvas("LobbyCanvas");
             Transform canvasTrans = canvasGo.transform;
 
-            // 4. Header / Title Banner
+            // 4. Header / Title Banner (Logo Đối Kháng Băng Hỏa Esport)
             GameObject headerGo = new GameObject("HeaderPanel", typeof(RectTransform));
             headerGo.transform.SetParent(canvasTrans, false);
-            RectTransform headerRt = headerGo.GetComponent<RectTransform>();
-            headerRt.anchorMin = new Vector2(0f, 0.85f);
-            headerRt.anchorMax = new Vector2(1f, 1f);
-            headerRt.offsetMin = new Vector2(60, 0);
-            headerRt.offsetMax = new Vector2(-60, -20);
-
-            Text titleText = UIBuilderUtilities.CreateText(headerGo.transform, "TitleText", "🎱 CƠ THỦ ĐẠI CHIẾN", 48, UIBuilderUtilities.ColorAccentGold, TextAnchor.MiddleLeft, FontStyle.Bold);
-            RectTransform titleRt = titleText.GetComponent<RectTransform>();
-            titleRt.anchorMin = new Vector2(0f, 0.45f);
-            titleRt.anchorMax = new Vector2(1f, 1f);
-            titleRt.offsetMin = Vector2.zero;
-            titleRt.offsetMax = Vector2.zero;
-
-            Text subTitleText = UIBuilderUtilities.CreateText(headerGo.transform, "SubTitleText", "", 18, UIBuilderUtilities.ColorAccentCyan, TextAnchor.MiddleLeft, FontStyle.Normal);
-            RectTransform subTitleRt = subTitleText.GetComponent<RectTransform>();
-            subTitleRt.anchorMin = new Vector2(0f, 0f);
-            subTitleRt.anchorMax = new Vector2(1f, 0.45f);
-            subTitleRt.offsetMin = Vector2.zero;
-            subTitleRt.offsetMax = Vector2.zero;
+            UI.BrandLogoUI.AttachToLobbyHeader(headerGo.transform);
 
             // 5. Main Menu Card (Center Left)
             GameObject menuCard = UIBuilderUtilities.CreatePanel(canvasTrans, "MainMenuCard", UIBuilderUtilities.PanelSprite, UIBuilderUtilities.ColorBgPanel);
@@ -465,7 +447,7 @@ namespace Game.Billiards.Editor
             rmRt.sizeDelta = new Vector2(820f, 600f);
             StyleCard(rulesModal, 820f, 600f, UIBuilderUtilities.ColorAccentGold, true);
 
-            Text rmTitle = UIBuilderUtilities.CreateText(rulesModal.transform, "Title", "LUẬT THI ĐẤU WPA 8-BALL QUỐC TẾ", 24, UIBuilderUtilities.ColorAccentGold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text rmTitle = UIBuilderUtilities.CreateText(rulesModal.transform, "Title", "LUẬT THI ĐẤU BIDA 8 BI QUỐC TẾ", 24, UIBuilderUtilities.ColorAccentGold, TextAnchor.MiddleCenter, FontStyle.Bold);
             rmTitle.rectTransform.anchoredPosition = new Vector2(0f, 250f);
             rmTitle.rectTransform.sizeDelta = new Vector2(760f, 40f);
 

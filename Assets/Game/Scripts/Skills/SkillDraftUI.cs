@@ -86,6 +86,10 @@ namespace Game.Billiards.Skills
 
         private void OnDestroy()
         {
+            if (Audio.AudioManager.Instance != null)
+            {
+                Audio.AudioManager.Instance.StopTimerTick();
+            }
             IsRunning = false;
         }
 
@@ -162,10 +166,20 @@ namespace Game.Billiards.Skills
             Select(0, false);
             lockButton.gameObject.SetActive(true);
             float remaining = PickDuration;
+            int lastDraftTickSec = -1;
             while (!locked)
             {
                 remaining -= Time.unscaledDeltaTime;
-                timerText.text = SkillLocalization.Format("draft_timer", Mathf.CeilToInt(Mathf.Max(0f, remaining)));
+                int wholeSec = Mathf.CeilToInt(Mathf.Max(0f, remaining));
+                timerText.text = SkillLocalization.Format("draft_timer", wholeSec);
+                if (wholeSec != lastDraftTickSec)
+                {
+                    lastDraftTickSec = wholeSec;
+                    if (remaining > 0f && remaining <= 5f && Audio.AudioManager.Instance != null)
+                    {
+                        Audio.AudioManager.Instance.PlayTimerTick();
+                    }
+                }
                 if (UnityEngine.Input.GetKeyDown(KeyCode.Alpha1) || UnityEngine.Input.GetKeyDown(KeyCode.Keypad1)) Select(0);
                 if (UnityEngine.Input.GetKeyDown(KeyCode.Alpha2) || UnityEngine.Input.GetKeyDown(KeyCode.Keypad2)) Select(1);
                 if (UnityEngine.Input.GetKeyDown(KeyCode.Alpha3) || UnityEngine.Input.GetKeyDown(KeyCode.Keypad3)) Select(2);
@@ -173,6 +187,10 @@ namespace Game.Billiards.Skills
                 if (remaining <= 0f) Lock();
                 UpdateRemoteBadge();
                 yield return null;
+            }
+            if (Audio.AudioManager.Instance != null)
+            {
+                Audio.AudioManager.Instance.StopTimerTick();
             }
 
             // 3. Chờ đối thủ

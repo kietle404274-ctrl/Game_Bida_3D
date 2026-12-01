@@ -10,6 +10,8 @@ namespace Game.Billiards.UI
 {
     public class GameplayHUD : MonoBehaviour
     {
+        public static GameplayHUD Instance { get; private set; }
+
         [Header("Sub-Panel References")]
         [SerializeField] private PlayerPanelUI playerLeftPanel;
         [SerializeField] private PlayerPanelUI playerRightPanel;
@@ -67,6 +69,21 @@ namespace Game.Billiards.UI
 
         private StatsPanelUI statsPanel;
         private OnlineChatUI onlineChat;
+        private Network.NetworkMatchManager cachedNetMatchManager;
+
+        private Network.NetworkMatchManager ResolveNetMatchManager()
+        {
+            if (Network.NetworkMatchManager.Instance != null)
+            {
+                cachedNetMatchManager = Network.NetworkMatchManager.Instance;
+                return cachedNetMatchManager;
+            }
+            if (cachedNetMatchManager == null)
+            {
+                cachedNetMatchManager = FindObjectOfType<Network.NetworkMatchManager>();
+            }
+            return cachedNetMatchManager;
+        }
 
         /// <summary>Gắn màn hình thống kê (tạo lúc runtime) để phím Tab / Esc điều khiển.</summary>
         public void SetStatsPanel(StatsPanelUI panel)
@@ -76,7 +93,8 @@ namespace Game.Billiards.UI
 
         private void Awake()
         {
-            var canvas = FindObjectOfType<Canvas>();
+            Instance = this;
+            var canvas = GetComponentInParent<Canvas>() ?? FindObjectOfType<Canvas>();
             if (canvas != null && canvas.transform.localScale == Vector3.zero)
             {
                 canvas.transform.localScale = Vector3.one;
@@ -161,6 +179,7 @@ namespace Game.Billiards.UI
             if (resultUI == null) resultUI = GetComponentInChildren<ResultUI>(true);
             if (contactSelector == null) contactSelector = FindObjectOfType<CueBallContactSelector>();
             if (turnSlideBanner == null) turnSlideBanner = GetComponentInChildren<TurnSlideBannerUI>(true);
+            NetworkStatusIndicatorUI.Ensure(this);
         }
 
         /// <summary>
@@ -184,6 +203,7 @@ namespace Game.Billiards.UI
 
             EnsureGameplayCanvasVisible();
             OnlineEmojiController.Ensure(this);
+            NetworkStatusIndicatorUI.Ensure(this);
             RefreshAllUI();
         }
 
@@ -356,6 +376,7 @@ namespace Game.Billiards.UI
 
         private void OnDestroy()
         {
+            if (Instance == this) Instance = null;
             LocalizationManager.OnLanguageChanged -= RefreshAllUI;
             LocalizationManager.OnLanguageChanged -= UpdateActionButtonsOnly;
 
@@ -454,7 +475,7 @@ namespace Game.Billiards.UI
                 var session = GameSession.Instance;
                 if (session != null && session.CurrentGameMode == GameMode.OnlinePvP)
                 {
-                    var net = FindObjectOfType<Network.NetworkMatchManager>();
+                    var net = ResolveNetMatchManager();
                     if (net != null && net.IsOnlineMatch) return net.LocalPlayerIndex == 1 ? 1 : 0;
                     return session.IsOnlineMaster ? 0 : 1;
                 }
@@ -520,6 +541,12 @@ namespace Game.Billiards.UI
             UpdateActionButtonsOnly();
             if (matchStartTitleText != null) matchStartTitleText.text = LocalizationManager.Get("match_start_title");
             if (matchStartReadyButton != null) SetHudButtonLabel(matchStartReadyButton, LocalizationManager.Get("match_start_btn"));
+
+            // 6. Đồng bộ ngay thanh đồng hồ lượt nếu đang trong pha đếm giờ (BreakSetup / BallInHand / Aiming)
+            if (turnManager != null && turnManager.IsTimerRunning && TurnManager.IsTimedTurnPhase(state.phase))
+            {
+                HandleShotTimerTick(turnManager.RemainingShotTime, turnManager.TotalShotTime);
+            }
         }
 
         private void HandleTurnChanged(int newPlayerIndex)
@@ -564,7 +591,7 @@ namespace Game.Billiards.UI
 
         public static void ShowCurrentTurnBannerStatic()
         {
-            var hud = FindObjectOfType<GameplayHUD>();
+            var hud = Instance != null ? Instance : FindObjectOfType<GameplayHUD>();
             if (hud != null) hud.ShowCurrentTurnBanner();
         }
 
@@ -605,7 +632,7 @@ namespace Game.Billiards.UI
 
         private void HandlePhaseChanged(MatchPhase phase)
         {
-            if (phase != MatchPhase.Aiming)
+            if (!TurnManager.IsTimedTurnPhase(phase))
             {
                 if (playerLeftPanel != null) playerLeftPanel.ClearTimer();
                 if (playerRightPanel != null) playerRightPanel.ClearTimer();
@@ -667,7 +694,7 @@ namespace Game.Billiards.UI
         /// <summary>Xác định chỉ số của người chơi tại máy này (0 hoặc 1) hỗ trợ cả Offline và Online PvP.</summary>
         private int GetLocalPlayerIndex()
         {
-            var net = FindObjectOfType<Network.NetworkMatchManager>();
+            var net = ResolveNetMatchManager();
             if (net != null && net.IsOnlineMatch) return net.LocalPlayerIndex;
 
             var session = GameSession.Instance;
@@ -800,7 +827,7 @@ namespace Game.Billiards.UI
                 autoNextRackRoutine = null;
             }
 
-            var net = FindObjectOfType<Network.NetworkMatchManager>();
+            var net = ResolveNetMatchManager();
             bool online = net != null && net.IsOnlineMatch;
             int localIdx = GetLocalPlayerIndex();
             bool isLocalWinner = (winnerIndex == localIdx) && !(online && net.LocalDisconnected);
@@ -904,12 +931,12 @@ namespace Game.Billiards.UI
                 playerRightPanel.BallTracker.UpdateBallsStatus(ballManager);
             }
 
-            // Thông báo lỗi nếu có (chỉ hiện khi ván chưa kết thúc; nếu ván kết thúc sẽ hiện banner thắng/thua ván)
-            if (result.HasFoul && !result.rackEnded)
+            // Thông báo lỗi nếu có (chỉ hiện khi ván chưa kết thúc; lỗi hết giờ đã do HandleShotClockExpired hiển thị chi tiết 1/2 hoặc 2/2)
+            if (result.HasFoul && !result.rackEnded && result.foul != FoulType.ShotClockExpired)
             {
                 FoulPopupUI.Show(result.foul);
             }
-            else
+            else if (!result.HasFoul)
             {
                 // Kiểm tra cú phá bi khai cuộc (turnSequence == 0 trước khi increment)
                 bool isBreakShot = (state.turnSequence == 0);
@@ -967,7 +994,25 @@ namespace Game.Billiards.UI
 
         private void HandleShotClockExpired()
         {
-            FoulPopupUI.Show(FoulType.ShotClockExpired);
+            if (turnManager != null && turnManager.LastAfkForfeitWinner >= 0)
+            {
+                int winner = turnManager.LastAfkForfeitWinner;
+                int loser = 1 - winner;
+                bool isLocalLoser = (loser == GetLocalPlayerIndex());
+                string loserName = (matchStateManager != null && matchStateManager.State != null &&
+                                    matchStateManager.State.players != null && loser >= 0 && loser < matchStateManager.State.players.Length)
+                    ? matchStateManager.State.players[loser].displayName
+                    : "";
+                FoulPopupUI.ShowIdleTimeoutForfeit(isLocalLoser, loserName);
+            }
+            else if (turnManager != null && turnManager.LastExpiredTimeoutStreak == 1)
+            {
+                FoulPopupUI.ShowIdleTimeoutWarning();
+            }
+            else
+            {
+                FoulPopupUI.Show(FoulType.ShotClockExpired);
+            }
         }
 
         private string GetFoulDescription(FoulType foul)

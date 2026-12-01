@@ -8,6 +8,33 @@ namespace Game.Billiards.Skills
     {
         private static readonly Dictionary<int, Material> unlitCache = new Dictionary<int, Material>();
         private static readonly Dictionary<int, Material> alphaCache = new Dictionary<int, Material>();
+        private static readonly Dictionary<int, Material> smokeTintedCache = new Dictionary<int, Material>();
+        private static readonly Dictionary<string, Mesh> sharedMeshCache = new Dictionary<string, Mesh>();
+
+        /// <summary>
+        /// Tự động giải phóng đối tượng Mesh sinh động (unmanaged VRAM/RAM) ngay khi GameObject hiệu ứng bị hủy,
+        /// ngăn chặn rò rỉ bộ nhớ Mesh qua nhiều ván Đấu Tuyệt Kỹ liên tiếp.
+        /// </summary>
+        private sealed class ProceduralMeshOwner : MonoBehaviour
+        {
+            public Mesh OwnedMesh;
+
+            private void OnDestroy()
+            {
+                if (OwnedMesh != null)
+                {
+                    Destroy(OwnedMesh);
+                    OwnedMesh = null;
+                }
+            }
+        }
+
+        public static void AttachOwnedMesh(GameObject owner, Mesh dynamicMesh)
+        {
+            if (owner == null || dynamicMesh == null) return;
+            var guard = owner.AddComponent<ProceduralMeshOwner>();
+            guard.OwnedMesh = dynamicMesh;
+        }
         private static Material crystalVertexColorMat;
         private static Material smokeCloudMat;
         private static Texture2D smokeCloudTex;
@@ -27,6 +54,24 @@ namespace Game.Billiards.Skills
         private static Material odContactFlashMat;
         private static Material odSparkParticleMat;
         private static Texture2D odSparkParticleTex;
+        private static Material snIonReactorBaseMat;
+        private static Material snOrbitalReticleMat;
+        private static Material snGeodesicDomeMat;
+        private static Material snSolarWingMat;
+        private static Material snShockwaveRingsMat;
+        private static Material pcWraithRunicSealMat;
+        private static Material pcEctoplasmSmokeMat;
+        private static Material pcSpectralVortexRingMat;
+        private static Material qsCyberHexMatrixMat;
+        private static Material qsCyberDataCylinderMat;
+        private static Material qsCyberCircuitConduitMat;
+        private static Material agSacredRunicCircleMat;
+        private static Material agHoneycombDomeMat;
+        private static Material agKnightShieldCrestMat;
+        private static Material agResurrectionSunburstMat;
+        private static Material agHexShardTileMat;
+        private static Material odFireVortexMat;
+        private static Material odHollowChevronMat;
 
         public static Material UnlitMaterial(Color color, float emissive = 1.6f)
         {
@@ -158,6 +203,9 @@ namespace Game.Billiards.Skills
 
         public static Material GetSoftSmokeCloudMaterial(Color tint)
         {
+            int key = tint.GetHashCode();
+            if (smokeTintedCache.TryGetValue(key, out var cached) && cached != null) return cached;
+
             Shader shader = Shader.Find("Sprites/Default");
             if (shader == null) shader = Shader.Find("Particles/Standard Unlit");
             var mat = new Material(shader)
@@ -170,6 +218,7 @@ namespace Game.Billiards.Skills
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
             mat.SetInt("_ZWrite", 0);
             mat.renderQueue = 3010;
+            smokeTintedCache[key] = mat;
             return mat;
         }
 
@@ -306,6 +355,9 @@ namespace Game.Billiards.Skills
         public static Mesh BuildDiscMesh(float innerRadius, float outerRadius, int segments = 48, float innerY = 0f, float outerY = 0f)
         {
             int seg = Mathf.Max(12, segments);
+            string cacheKey = $"disc:{innerRadius:F5}:{outerRadius:F5}:{seg}:{innerY:F5}:{outerY:F5}";
+            if (sharedMeshCache.TryGetValue(cacheKey, out Mesh cached) && cached != null) return cached;
+
             var verts = new List<Vector3>();
             var tris = new List<int>();
 
@@ -351,12 +403,16 @@ namespace Game.Billiards.Skills
             m.SetTriangles(tris, 0);
             m.RecalculateNormals();
             m.RecalculateBounds();
+            sharedMeshCache[cacheKey] = m;
             return m;
         }
 
         /// <summary>Tạo Mesh Trụ Pha Lê Lục Giác 3D có chóp nhọn (Obelisk) cho cổng Phong Ấn Lỗ.</summary>
         public static Mesh BuildCrystalObeliskMesh(float baseRadius, float height)
         {
+            string cacheKey = $"obelisk:{baseRadius:F5}:{height:F5}";
+            if (sharedMeshCache.TryGetValue(cacheKey, out Mesh cached) && cached != null) return cached;
+
             const int sides = 6;
             float bodyH = height * 0.72f;
             float topRadius = baseRadius * 0.76f;
@@ -392,12 +448,16 @@ namespace Game.Billiards.Skills
             m.SetTriangles(tris, 0);
             m.RecalculateNormals();
             m.RecalculateBounds();
+            sharedMeshCache[cacheKey] = m;
             return m;
         }
 
         /// <summary>Tạo Mesh tấm màn chắn năng lượng thẳng đứng (2 mặt) căng giữa 2 trụ Phong Ấn Lỗ.</summary>
         public static Mesh BuildVerticalBarrierMesh(float width, float height)
         {
+            string cacheKey = $"barrier:{width:F5}:{height:F5}";
+            if (sharedMeshCache.TryGetValue(cacheKey, out Mesh cached) && cached != null) return cached;
+
             float hx = width * 0.5f;
             Vector3 p0 = new Vector3(-hx, 0f, 0f);
             Vector3 p1 = new Vector3(hx, 0f, 0f);
@@ -410,6 +470,7 @@ namespace Game.Billiards.Skills
             m.SetTriangles(tris, 0);
             m.RecalculateNormals();
             m.RecalculateBounds();
+            sharedMeshCache[cacheKey] = m;
             return m;
         }
 
@@ -603,6 +664,9 @@ namespace Game.Billiards.Skills
         {
             int seg = Mathf.Max(16, radialSegments);
             int rings = Mathf.Max(4, heightRings);
+            string cacheKey = $"funnel:{bottomRadius:F5}:{topRadius:F5}:{height:F5}:{seg}:{rings}";
+            if (sharedMeshCache.TryGetValue(cacheKey, out Mesh cached) && cached != null) return cached;
+
             var verts = new List<Vector3>();
             var colors = new List<Color>();
             var tris = new List<int>();
@@ -657,6 +721,7 @@ namespace Game.Billiards.Skills
             m.SetTriangles(tris, 0);
             m.RecalculateNormals();
             m.RecalculateBounds();
+            sharedMeshCache[cacheKey] = m;
             return m;
         }
 
@@ -809,6 +874,9 @@ namespace Game.Billiards.Skills
         {
             int segs = Mathf.Max(12, radialSegments);
             int rCount = Mathf.Max(2, rings);
+            string cacheKey = $"sector:{innerRadius:F5}:{outerRadius:F5}:{halfAngleDeg:F3}:{segs}:{rCount}";
+            if (sharedMeshCache.TryGetValue(cacheKey, out Mesh cached) && cached != null) return cached;
+
             var verts = new List<Vector3>((segs + 1) * (rCount + 1));
             var cols = new List<Color>((segs + 1) * (rCount + 1));
             var tris = new List<int>(segs * rCount * 6);
@@ -858,6 +926,7 @@ namespace Game.Billiards.Skills
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
+            sharedMeshCache[cacheKey] = mesh;
             return mesh;
         }
 
@@ -1556,6 +1625,1153 @@ namespace Game.Billiards.Skills
             odSparkParticleMat.SetInt("_ZWrite", 0);
             odSparkParticleMat.renderQueue = 3025;
             return odSparkParticleMat;
+        }
+
+        public static Material GetSciFiIonReactorBaseMaterial()
+        {
+            if (snIonReactorBaseMat == null)
+                snIonReactorBaseMat = CreateSpriteTexMaterial("SciFiIonReactorBaseMat", "Textures/Skills/sn_ion_reactor_base", 3014);
+            return snIonReactorBaseMat;
+        }
+
+        public static Material GetSciFiOrbitalReticleMaterial()
+        {
+            if (snOrbitalReticleMat == null)
+                snOrbitalReticleMat = CreateSpriteTexMaterial("SciFiOrbitalReticleMat", "Textures/Skills/sn_orbital_reticle_38cm", 3011);
+            return snOrbitalReticleMat;
+        }
+
+        public static Material GetSciFiGeodesicDomeMaterial()
+        {
+            if (snGeodesicDomeMat == null)
+            {
+                snGeodesicDomeMat = CreateSpriteTexMaterial("SciFiGeodesicDomeMat", "Textures/Skills/sn_geodesic_hex_dome", 3016);
+                if (snGeodesicDomeMat.mainTexture != null)
+                {
+                    snGeodesicDomeMat.mainTexture.wrapMode = TextureWrapMode.Repeat;
+                }
+                if (snGeodesicDomeMat.HasProperty("_Cull")) snGeodesicDomeMat.SetFloat("_Cull", 0f);
+                if (snGeodesicDomeMat.HasProperty("_CullMode")) snGeodesicDomeMat.SetFloat("_CullMode", 0f);
+            }
+            return snGeodesicDomeMat;
+        }
+
+        public static Material GetSciFiSolarWingMaterial()
+        {
+            if (snSolarWingMat == null)
+            {
+                snSolarWingMat = CreateSpriteTexMaterial("SciFiSolarWingMat", "Textures/Skills/sn_solar_panel_wing", 3018);
+                if (snSolarWingMat.HasProperty("_Cull")) snSolarWingMat.SetFloat("_Cull", 0f);
+                if (snSolarWingMat.HasProperty("_CullMode")) snSolarWingMat.SetFloat("_CullMode", 0f);
+            }
+            return snSolarWingMat;
+        }
+
+        public static Material GetSciFiShockwaveRingsMaterial()
+        {
+            if (snShockwaveRingsMat == null)
+                snShockwaveRingsMat = CreateSpriteTexMaterial("SciFiShockwaveRingsMat", "Textures/Skills/sn_felt_shockwave_rings", 3013);
+            return snShockwaveRingsMat;
+        }
+
+        /// <summary>
+        /// Tạo Mesh Vòm Bán Cầu Lưới Lục Giác / Đa Diện 3D (3D Geodesic Hexagonal Hemisphere Mesh):
+        /// - Khi explosionGradient = false (dùng cho Lồng Năng Lượng Bi Cái Hình 1 &amp; Vòm Dự Đoán 38cm Hình 2):
+        ///   Đổ màu Vertex Color Xanh Ion (#00D8FF) &amp; Băng Điện (#7AF8FF) bán trong suốt nhìn thấu rõ từng viên bi.
+        /// - Khi explosionGradient = true (dùng cho Vòm Sóng Xung Kích 38cm khi phát nổ Hình 3):
+        ///   Đổ màu chuyển sắc từ Xanh Ion (#00E5FF) trên đỉnh vòm sang Cam Nhiệt Hạch (#FF6B00) ở sườn vòm và sáng rực ở chân vòm!
+        /// </summary>
+        public static Mesh BuildSciFiGeodesicDomeMesh(float radius, float heightScale = 0.58f, bool explosionGradient = false, float alphaScale = 1f, int azimSegs = 40, int elevRings = 14)
+        {
+            int segs = Mathf.Max(16, azimSegs);
+            int rings = Mathf.Max(6, elevRings);
+            var verts = new List<Vector3>((segs + 1) * (rings + 1));
+            var uvs = new List<Vector2>((segs + 1) * (rings + 1));
+            var cols = new List<Color>((segs + 1) * (rings + 1));
+            var tris = new List<int>(segs * rings * 6);
+
+            Color ionCyan = new Color(0.0f, 0.86f, 1.0f, 1f);
+            Color iceCyan = new Color(0.62f, 0.98f, 1.0f, 1f);
+            Color hazardOrange = new Color(1.0f, 0.44f, 0.04f, 1f);
+            Color whiteHot = new Color(0.95f, 1.0f, 1.0f, 1f);
+
+            for (int r = 0; r <= rings; r++)
+            {
+                float v = r / (float)rings; // 0 = base rim on cloth, 1 = top apex
+                float elevRad = v * (Mathf.PI * 0.5f);
+                float horizR = Mathf.Cos(elevRad) * radius;
+                float vertY = Mathf.Sin(elevRad) * radius * heightScale;
+
+                Color ringCol;
+                float a;
+                if (explosionGradient)
+                {
+                    // Hình 3: Chân vòm Cyan sáng -> Sườn vòm Cam Nhiệt Hạch (#FF6B00) -> Đỉnh vòm Xanh Ion & Trắng
+                    if (v < 0.14f)
+                        ringCol = Color.Lerp(iceCyan, hazardOrange, v / 0.14f);
+                    else if (v < 0.58f)
+                        ringCol = Color.Lerp(hazardOrange, ionCyan, (v - 0.14f) / 0.44f);
+                    else
+                        ringCol = Color.Lerp(ionCyan, whiteHot, (v - 0.58f) / 0.42f);
+
+                    float rimBoost = (v < 0.10f) ? (1f - v / 0.10f) * 0.35f : 0f;
+                    a = Mathf.Clamp01((0.58f + rimBoost) * alphaScale);
+                }
+                else
+                {
+                    // Hình 1 & Hình 2: Vòm Xanh Ion trong trẻo, sáng rõ ở chân vòm và đỉnh vòm
+                    ringCol = Color.Lerp(ionCyan, iceCyan, v * 0.65f);
+                    float edgeBoost = (v < 0.12f) ? (1f - v / 0.12f) * 0.32f : (v > 0.86f ? (v - 0.86f) / 0.14f * 0.25f : 0f);
+                    a = Mathf.Clamp01((0.40f + edgeBoost) * alphaScale);
+                }
+                ringCol.a = a;
+
+                for (int s = 0; s <= segs; s++)
+                {
+                    float u = s / (float)segs;
+                    float azimRad = u * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(azimRad) * horizR, vertY, Mathf.Sin(azimRad) * horizR));
+                    uvs.Add(new Vector2(u * 6f, v * 2.5f));
+                    cols.Add(ringCol);
+                }
+            }
+
+            int stride = segs + 1;
+            for (int r = 0; r < rings; r++)
+            {
+                for (int s = 0; s < segs; s++)
+                {
+                    int i0 = r * stride + s;
+                    int i1 = i0 + 1;
+                    int i2 = (r + 1) * stride + s;
+                    int i3 = i2 + 1;
+
+                    tris.Add(i0); tris.Add(i2); tris.Add(i1);
+                    tris.Add(i1); tris.Add(i2); tris.Add(i3);
+                }
+            }
+
+            var mesh = new Mesh { name = explosionGradient ? "SciFiExplosionHexDomeMesh" : "SciFiPreviewHexDomeMesh" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Tạo GameObject Vòm Bán Cầu Lưới Lục Giác 3D hoàn chỉnh (kèm MeshFilter + MeshRenderer phủ sn_geodesic_hex_dome.png).
+        /// </summary>
+        public static GameObject BuildSciFiGeodesicDomeMesh(string name, Transform parent, float radius, float heightScale, int azimSegs, int elevRings, bool explosionGradient)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = BuildSciFiGeodesicDomeMesh(radius, heightScale, explosionGradient, 1f, azimSegs, elevRings);
+            AttachOwnedMesh(go, mf.sharedMesh);
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = GetSciFiGeodesicDomeMaterial();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return go;
+        }
+
+        public static GameObject BuildSciFiGeodesicWireframeOverlay(string name, Transform parent, float radius, float heightScale, Color primaryCyan, Color accentColor, Color apexColor)
+        {
+            return BuildSciFiGeodesicWireframeOverlay(name, parent, radius, heightScale, primaryCyan, accentColor, 0.0026f, 8);
+        }
+
+        public static GameObject NewSegmentedArcRing(string name, Transform parent, Color color, float radius, float width, int segments = 6, float fillRatio = 0.62f, int ptsPerArc = 8)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            int segCount = Mathf.Max(2, segments);
+            int arcPts = Mathf.Max(3, ptsPerArc);
+            float step = Mathf.PI * 2f / segCount;
+            float arcSpan = step * Mathf.Clamp(fillRatio, 0.15f, 0.92f);
+            for (int i = 0; i < segCount; i++)
+            {
+                float a0 = i * step - arcSpan * 0.5f;
+                var lr = NewLine($"{name}_Arc_{i}", root.transform, color, width, false, arcPts);
+                for (int p = 0; p < arcPts; p++)
+                {
+                    float a = a0 + (p / (float)(arcPts - 1)) * arcSpan;
+                    lr.SetPosition(p, new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
+                }
+            }
+            return root;
+        }
+
+        public static GameObject NewCornerBrackets(string name, Transform parent, Color color, float radius, float wingRatio = 0.34f, float width = 0.0035f)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            float leg = radius * Mathf.Clamp(wingRatio, 0.15f, 0.65f);
+            for (int i = 0; i < 4; i++)
+            {
+                float ang = (45f + i * 90f) * Mathf.Deg2Rad;
+                Vector3 radial = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 tang = new Vector3(-radial.z, 0f, radial.x);
+                Vector3 corner = radial * radius;
+                Vector3 p0 = corner - radial * leg * 0.55f - tang * leg;
+                Vector3 p2 = corner - radial * leg * 0.55f + tang * leg;
+                var lr = NewLine($"{name}_Corner_{i}", root.transform, color, width, false, 3);
+                lr.SetPosition(0, p0);
+                lr.SetPosition(1, corner);
+                lr.SetPosition(2, p2);
+            }
+            return root;
+        }
+
+        /// <summary>
+        /// Tạo khung sườn đa diện Geodesic 3D (Sườn kinh tuyến + Vòng vĩ tuyến) ôm sát bên ngoài Vòm Bán Cầu Lục Giác
+        /// giúp các đường gân năng lượng nổi bật sắc nét ở mọi góc nghiêng Camera (khớp Hình 1, Hình 2, Hình 3).
+        /// </summary>
+        public static GameObject BuildSciFiGeodesicWireframeOverlay(string name, Transform parent, float radius, float heightScale, Color primaryCyan, Color accentColor, float lineWidth = 0.0026f, int ribs = 8)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+
+            // 3 vòng vĩ tuyến trên thân vòm (14°, 42°, 68°)
+            float[] elevDegs = { 14f, 42f, 68f };
+            for (int i = 0; i < elevDegs.Length; i++)
+            {
+                float rad = elevDegs[i] * Mathf.Deg2Rad;
+                float r = Mathf.Cos(rad) * radius;
+                float y = Mathf.Sin(rad) * radius * heightScale;
+                Color col = (i == 1) ? accentColor : primaryCyan;
+                var lat = NewCircle($"GeodesicLat_{i}", root.transform, col, r, lineWidth * (i == 0 ? 1.25f : 0.95f), 44);
+                lat.sharedMaterial = UnlitAlphaMaterial(Color.white);
+                lat.transform.localPosition = new Vector3(0f, y, 0f);
+            }
+
+            // Các sườn kinh tuyến uốn cong từ chân vòm lên đỉnh vòm
+            const int arcPts = 14;
+            for (int r = 0; r < ribs; r++)
+            {
+                float yaw = (r / (float)ribs) * Mathf.PI * 2f;
+                Vector3 dirXZ = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
+                Color ribCol = (r % 2 == 0) ? primaryCyan : Color.Lerp(primaryCyan, Color.white, 0.45f);
+                var rib = NewViewLine($"GeodesicRib_{r}", root.transform, ribCol, lineWidth * 0.90f, false, arcPts);
+                for (int p = 0; p < arcPts; p++)
+                {
+                    float elev = Mathf.Lerp(4f, 88f, p / (float)(arcPts - 1)) * Mathf.Deg2Rad;
+                    float horiz = Mathf.Cos(elev) * radius;
+                    float vert = Mathf.Sin(elev) * radius * heightScale;
+                    rib.SetPosition(p, new Vector3(dirXZ.x * horiz, vert, dirXZ.z * horiz));
+                }
+            }
+
+            // Vòng khóa đỉnh vòm (Apex Crown Ring)
+            var apex = NewPolygon("GeodesicApexHex", root.transform, Color.Lerp(primaryCyan, Color.white, 0.55f), radius * 0.22f, lineWidth * 1.15f, 6, 30f);
+            apex.sharedMaterial = UnlitAlphaMaterial(Color.white);
+            apex.transform.localPosition = new Vector3(0f, radius * heightScale * 0.97f, 0f);
+
+            return root;
+        }
+
+        /// <summary>
+        /// Tạo Mô Hình Vệ Tinh Điều Hướng Pháo Ion Quỹ Đạo 3D Chân Thực (ORBITAL ION BEACON / VỆ TINH ĐIỀU HƯỚNG — Hình 1):
+        /// - Thân trụ kim loại Bạc Titan 3D có đai cơ khí trên/dưới và khoang động cơ Ion.
+        /// - Thấu kính hội tụ Pháo Ion chính giữa (Aperture Bezel + Lõi Cầu Plasma Trắng-Xanh rực sáng).
+        /// - 4 Cánh Pin Năng Lượng Mặt Trời chữ X (X-Wing Photovoltaic Solar Arrays) phủ Texture lưới quang điện sắc nét
+        ///   kèm ngàm cơ khí nối vào thân và viền laser Xanh Ion quanh mép từng cánh.
+        /// - Tia Laser Khóa Tâm (Vertical Orbital Targeting Beam) phóng thẳng từ đáy vệ tinh cắm xuống đỉnh viên bi cái.
+        /// </summary>
+        public static GameObject BuildRealisticOrbitalIonSatellite(string name, Transform parent, float scale = 1f)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.localScale = Vector3.one * scale;
+
+            Color titaniumLight = new Color(0.84f, 0.92f, 0.98f, 1f);
+            Color titaniumDark = new Color(0.32f, 0.44f, 0.56f, 1f);
+            Color ionCyan = new Color(0.0f, 0.88f, 1.0f, 1f);
+            Color iceCyan = new Color(0.75f, 0.99f, 1.0f, 1f);
+            Color whiteCore = new Color(1.0f, 1.0f, 1.0f, 1f);
+            Color hazardOrange = new Color(1.0f, 0.46f, 0.06f, 1f);
+
+            // Trung tâm thân vệ tinh đặt ở y = 0.036m (cao hơn mặt cầu vòm chắn mini của bi cái)
+            const float satCenterY = 0.036f;
+            var chassis = new GameObject("SatelliteChassis3D");
+            chassis.transform.SetParent(root.transform, false);
+            chassis.transform.localPosition = new Vector3(0f, satCenterY, 0f);
+
+            // 1. Thân trụ kim loại 3D của vệ tinh (3D Metallic Cylinder Hub + Đai cơ khí)
+            var bodyCyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            bodyCyl.name = "TitaniumCentralHub";
+            var cCol = bodyCyl.GetComponent<Collider>();
+            if (cCol != null) Object.Destroy(cCol);
+            bodyCyl.transform.SetParent(chassis.transform, false);
+            bodyCyl.transform.localRotation = Quaternion.Euler(90f, 0f, 0f); // Hướng trục trụ về phía Camera
+            bodyCyl.transform.localScale = new Vector3(0.0155f, 0.0065f, 0.0155f);
+            var bodyMr = bodyCyl.GetComponent<MeshRenderer>();
+            if (bodyMr != null)
+            {
+                bodyMr.sharedMaterial = UnlitMaterial(titaniumDark, 1.15f);
+                bodyMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            // Vành đai cơ khí Bạc Titan bọc quanh thân trụ (dựng trong mặt phẳng XY hướng về Camera)
+            var outerBezel = NewCircle("HubTitaniumBezel", chassis.transform, titaniumLight, 0.0086f, 0.0018f, 28);
+            outerBezel.transform.localRotation = Quaternion.identity;
+            outerBezel.transform.localPosition = new Vector3(0f, 0f, -0.004f);
+
+            var octagonFrame = NewPolygon("HubOctagonArmor", chassis.transform, titaniumLight, 0.0102f, 0.0014f, 8, 22.5f);
+            octagonFrame.transform.localRotation = Quaternion.identity;
+            octagonFrame.transform.localPosition = new Vector3(0f, 0f, -0.002f);
+
+            // 4 Vấu khóa cơ khí quanh vành thân vệ tinh
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (45f + i * 90f) * Mathf.Deg2Rad;
+                var lug = NewViewLine("MechanicalLug_" + i, chassis.transform, titaniumLight, 0.0020f, false, 2);
+                lug.SetPosition(0, new Vector3(Mathf.Cos(a) * 0.0078f, Mathf.Sin(a) * 0.0078f, -0.003f));
+                lug.SetPosition(1, new Vector3(Mathf.Cos(a) * 0.0112f, Mathf.Sin(a) * 0.0112f, -0.001f));
+            }
+
+            // 2. Thấu Kính Hội Tụ Pháo Ion ở chính giữa (Central Ion Focusing Lens Sphere + Glow Ring)
+            var coreSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            coreSphere.name = "IonApertureLensCore";
+            var sCol = coreSphere.GetComponent<Collider>();
+            if (sCol != null) Object.Destroy(sCol);
+            coreSphere.transform.SetParent(chassis.transform, false);
+            coreSphere.transform.localPosition = new Vector3(0f, 0f, -0.0045f);
+            coreSphere.transform.localScale = new Vector3(0.0095f, 0.0095f, 0.0065f);
+            var coreMr = coreSphere.GetComponent<MeshRenderer>();
+            if (coreMr != null)
+            {
+                coreMr.sharedMaterial = UnlitMaterial(whiteCore, 2.8f);
+                coreMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            var lensCyanRing = NewCircle("ApertureCyanRing", chassis.transform, ionCyan, 0.0064f, 0.0022f, 24);
+            lensCyanRing.transform.localRotation = Quaternion.identity;
+            lensCyanRing.transform.localPosition = new Vector3(0f, 0f, -0.0055f);
+
+            var lensWhiteInner = NewCircle("ApertureWhiteRing", chassis.transform, whiteCore, 0.0042f, 0.0016f, 20);
+            lensWhiteInner.transform.localRotation = Quaternion.identity;
+            lensWhiteInner.transform.localPosition = new Vector3(0f, 0f, -0.0062f);
+
+            // 3. Bốn Cánh Pin Năng Lượng Mặt Trời Chữ X (4 Solar Array Wings — đúng góc nghiêng chữ X như Hình 1)
+            float[] wingAnglesDeg = { 30f, 150f, -30f, -150f };
+            Material wingMat = GetSciFiSolarWingMaterial();
+            for (int w = 0; w < 4; w++)
+            {
+                float angDeg = wingAnglesDeg[w];
+                var wingPivot = new GameObject($"SolarArrayWing_{w}");
+                wingPivot.transform.SetParent(chassis.transform, false);
+                // Xoay cánh trong mặt phẳng XY theo góc chữ X và hơi nghiêng nhẹ 12° tạo chiều sâu 3D chân thực
+                wingPivot.transform.localRotation = Quaternion.Euler(0f, (w % 2 == 0) ? 10f : -10f, angDeg - 90f);
+
+                // Thanh đỡ cơ khí Bạc Titan nối từ thân trụ ra tấm pin mặt trời (Strut Arm)
+                var strut = NewViewLine("TitaniumStrut", wingPivot.transform, titaniumLight, 0.0022f, false, 2);
+                strut.SetPosition(0, new Vector3(0f, 0.0085f, 0f));
+                strut.SetPosition(1, new Vector3(0f, 0.0145f, 0f));
+
+                // Tấm Pin Quang Điện 3D (Quad phủ Texture lưới pin mặt trời 4x10 ô)
+                const float panelW = 0.0125f;
+                const float panelL = 0.0265f;
+                const float panelCenterY = 0.0140f + panelL * 0.5f;
+
+                var panelQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                panelQuad.name = "SolarCellsQuad";
+                var pCol = panelQuad.GetComponent<Collider>();
+                if (pCol != null) Object.Destroy(pCol);
+                panelQuad.transform.SetParent(wingPivot.transform, false);
+                panelQuad.transform.localPosition = new Vector3(0f, panelCenterY, 0f);
+                panelQuad.transform.localRotation = Quaternion.identity;
+                panelQuad.transform.localScale = new Vector3(panelW, panelL, 1f);
+                var pMr = panelQuad.GetComponent<MeshRenderer>();
+                if (pMr != null)
+                {
+                    pMr.sharedMaterial = wingMat;
+                    pMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    pMr.receiveShadows = false;
+                }
+
+                // Khung viền kim loại & laser Xanh Ion sắc nét bao quanh mép tấm pin mặt trời
+                float hw = panelW * 0.5f;
+                float y0 = 0.0140f;
+                float y1 = 0.0140f + panelL;
+                var frame = NewViewLine("SolarWingFrame", wingPivot.transform, iceCyan, 0.0014f, true, 4);
+                frame.SetPosition(0, new Vector3(-hw, y0, -0.0005f));
+                frame.SetPosition(1, new Vector3(-hw, y1, -0.0005f));
+                frame.SetPosition(2, new Vector3( hw, y1, -0.0005f));
+                frame.SetPosition(3, new Vector3( hw, y0, -0.0005f));
+
+                // Xà dọc chính giữa cánh pin
+                var centerSpine = NewViewLine("SolarWingSpine", wingPivot.transform, titaniumLight, 0.0011f, false, 2);
+                centerSpine.SetPosition(0, new Vector3(0f, y0, -0.0006f));
+                centerSpine.SetPosition(1, new Vector3(0f, y1, -0.0006f));
+            }
+
+            // 4. Cụm Đầu Phát Tia Laser Khóa Tâm dưới đáy vệ tinh + Tia Laser chiếu thẳng xuống đỉnh bi cái (Hình 1)
+            var emitterNozzle = NewViewLine("BottomLaserNozzle", chassis.transform, titaniumLight, 0.0032f, false, 2);
+            emitterNozzle.SetPosition(0, new Vector3(0f, -0.0075f, 0f));
+            emitterNozzle.SetPosition(1, new Vector3(0f, -0.0115f, 0f));
+
+            // Tia Laser Khóa Tâm Kép (Vỏ Xanh Ion + Lõi Trắng Bạch Kim) nối từ đáy vệ tinh xuống đỉnh bi cái
+            var beamGlow = NewViewLine("VerticalLockLaserGlow", chassis.transform, new Color(0f, 0.88f, 1f, 0.85f), 0.0046f, false, 2);
+            beamGlow.SetPosition(0, new Vector3(0f, -0.0095f, 0f));
+            beamGlow.SetPosition(1, new Vector3(0f, -satCenterY, 0f));
+
+            var beamCore = NewViewLine("VerticalLockLaserCore", chassis.transform, whiteCore, 0.0018f, false, 2);
+            beamCore.SetPosition(0, new Vector3(0f, -0.0095f, 0f));
+            beamCore.SetPosition(1, new Vector3(0f, -satCenterY, 0f));
+
+            // Đốm sáng hội tụ ngay điểm tia laser chạm đỉnh bi cái
+            var contactRing = NewCircle("CueApexLaserSpot", root.transform, iceCyan, 0.0055f, 0.0018f, 20);
+            contactRing.transform.localPosition = new Vector3(0f, 0.001f, 0f);
+
+            var contactDot = NewCircle("CueApexLaserCore", root.transform, whiteCore, 0.0025f, 0.0022f, 16);
+            contactDot.transform.localPosition = new Vector3(0f, 0.0015f, 0f);
+
+            // Đèn tín hiệu Cam Chiến Thuật nhỏ trên đỉnh vệ tinh
+            var topBeaconDot = NewCircle("TopTelemetryBeacon", chassis.transform, hazardOrange, 0.0020f, 0.0018f, 12);
+            topBeaconDot.transform.localRotation = Quaternion.identity;
+            topBeaconDot.transform.localPosition = new Vector3(0f, 0.0095f, -0.003f);
+
+            return root;
+        }
+
+        public static void WarmupAllProceduralAssets()
+        {
+            CrystalVertexColorMaterial();
+            GetSoftSmokeCloudMaterial();
+            GetPerforatedBrakeRotorMaterial();
+            GetOracleRuneCircleMaterial();
+            GetOracleScratchRuneCircleMaterial();
+            OracleEyeRaysSprite();
+            OracleEyeFillSprite();
+            OracleEyeOutlineSprite();
+            OracleEyeIrisSprite();
+            OracleEyePupilSprite();
+            OracleEyeRingSprite();
+            GetGravityWellBaseNebulaMaterial();
+            GetGravityWellInnerSwirlMaterial();
+            GetGravityWellRunicRimMaterial();
+            GetGravityWellBallRippleMaterial();
+            GetOverdriveRailgunHaloMaterial();
+            GetOverdriveContactFlashMaterial();
+            GetOverdriveSparkParticleMaterial();
+            GetSciFiIonReactorBaseMaterial();
+            GetSciFiOrbitalReticleMaterial();
+            GetSciFiGeodesicDomeMaterial();
+            GetSciFiSolarWingMaterial();
+            GetSciFiShockwaveRingsMaterial();
+            GetPhantomWraithRunicSealMaterial();
+            GetPhantomEctoplasmSmokeMaterial();
+            GetPhantomSpectralVortexMaterial();
+            GetQuantumCyberHexMatrixMaterial();
+            GetQuantumCyberDataCylinderMaterial();
+            GetQuantumCyberCircuitConduitMaterial();
+            GetAegisSacredRunicCircleMaterial();
+            GetAegisHoneycombDomeMaterial();
+            GetAegisKnightShieldCrestMaterial();
+            GetAegisResurrectionSunburstMaterial();
+            GetAegisHexShardTileMaterial();
+            GetOverdriveFireVortexMaterial();
+            GetOverdriveHollowChevronMaterial();
+
+            SkillDefinitions.CardBackSprite();
+            for (int i = 1; i <= SkillDefinitions.SkillCount; i++)
+            {
+                var id = (SkillId)i;
+                SkillDefinitions.CardSprite(id);
+                SkillDefinitions.IconSprite(id);
+            }
+        }
+
+        // =========================================================================
+        // TÀI NGUYÊN SKILL #05: BI CÁI BÓNG MA (U MINH LINH HỒN - SPECTRAL WRAITH)
+        // =========================================================================
+
+        public static Material GetPhantomWraithRunicSealMaterial()
+        {
+            if (pcWraithRunicSealMat == null)
+            {
+                pcWraithRunicSealMat = CreateSpriteTexMaterial("PhantomWraithRunicSealMat", "Textures/Skills/pc_wraith_runic_seal", 3014);
+                if (pcWraithRunicSealMat.HasProperty("_Cull")) pcWraithRunicSealMat.SetFloat("_Cull", 0f);
+                if (pcWraithRunicSealMat.HasProperty("_CullMode")) pcWraithRunicSealMat.SetFloat("_CullMode", 0f);
+            }
+            return pcWraithRunicSealMat;
+        }
+
+        public static Material GetPhantomEctoplasmSmokeMaterial()
+        {
+            if (pcEctoplasmSmokeMat == null)
+            {
+                pcEctoplasmSmokeMat = CreateSpriteTexMaterial("PhantomEctoplasmSmokeMat", "Textures/Skills/pc_ectoplasm_smoke_wisp", 3022);
+                if (pcEctoplasmSmokeMat.HasProperty("_Cull")) pcEctoplasmSmokeMat.SetFloat("_Cull", 0f);
+                if (pcEctoplasmSmokeMat.HasProperty("_CullMode")) pcEctoplasmSmokeMat.SetFloat("_CullMode", 0f);
+            }
+            return pcEctoplasmSmokeMat;
+        }
+
+        public static Material GetPhantomSpectralVortexMaterial()
+        {
+            if (pcSpectralVortexRingMat == null)
+            {
+                pcSpectralVortexRingMat = CreateSpriteTexMaterial("PhantomSpectralVortexMat", "Textures/Skills/pc_spectral_vortex_ring", 3019);
+                if (pcSpectralVortexRingMat.HasProperty("_Cull")) pcSpectralVortexRingMat.SetFloat("_Cull", 0f);
+                if (pcSpectralVortexRingMat.HasProperty("_CullMode")) pcSpectralVortexRingMat.SetFloat("_CullMode", 0f);
+            }
+            return pcSpectralVortexRingMat;
+        }
+
+        // =========================================================================
+        // TÀI NGUYÊN SKILL #11: HOÁN VỊ KHÔNG GIAN (MA TRẬN SỐ HÓA VOXEL - CYBER MATRIX)
+        // =========================================================================
+
+        public static Material GetQuantumCyberHexMatrixMaterial()
+        {
+            if (qsCyberHexMatrixMat == null)
+            {
+                qsCyberHexMatrixMat = CreateSpriteTexMaterial("QuantumCyberHexMatrixMat", "Textures/Skills/qs_cyber_hex_matrix", 3014);
+                if (qsCyberHexMatrixMat.HasProperty("_Cull")) qsCyberHexMatrixMat.SetFloat("_Cull", 0f);
+                if (qsCyberHexMatrixMat.HasProperty("_CullMode")) qsCyberHexMatrixMat.SetFloat("_CullMode", 0f);
+            }
+            return qsCyberHexMatrixMat;
+        }
+
+        public static Material GetQuantumCyberDataCylinderMaterial()
+        {
+            if (qsCyberDataCylinderMat == null)
+            {
+                qsCyberDataCylinderMat = CreateSpriteTexMaterial("QuantumCyberDataCylinderMat", "Textures/Skills/qs_cyber_data_cylinder", 3018);
+                if (qsCyberDataCylinderMat.mainTexture != null)
+                {
+                    qsCyberDataCylinderMat.mainTexture.wrapMode = TextureWrapMode.Repeat;
+                }
+                if (qsCyberDataCylinderMat.HasProperty("_Cull")) qsCyberDataCylinderMat.SetFloat("_Cull", 0f);
+                if (qsCyberDataCylinderMat.HasProperty("_CullMode")) qsCyberDataCylinderMat.SetFloat("_CullMode", 0f);
+            }
+            return qsCyberDataCylinderMat;
+        }
+
+        public static Material GetQuantumCyberCircuitConduitMaterial()
+        {
+            if (qsCyberCircuitConduitMat == null)
+            {
+                qsCyberCircuitConduitMat = CreateSpriteTexMaterial("QuantumCyberCircuitConduitMat", "Textures/Skills/qs_cyber_circuit_conduit", 3013);
+                if (qsCyberCircuitConduitMat.HasProperty("_Cull")) qsCyberCircuitConduitMat.SetFloat("_Cull", 0f);
+                if (qsCyberCircuitConduitMat.HasProperty("_CullMode")) qsCyberCircuitConduitMat.SetFloat("_CullMode", 0f);
+            }
+            return qsCyberCircuitConduitMat;
+        }
+
+        /// <summary>
+        /// Tạo Ống Trụ Công Nghệ Trong Suốt 3D (Translucent Holographic Tech Tube - Phương Án 3: Cyber-Matrix Voxel Teleport):
+        /// - Thân ống kính công nghệ 2 lớp (Outer Data Glass Tube + Inner Counter-Spin Glass Tube) phủ qs_cyber_data_cylinder.png.
+        /// - Hai đường thành ống thẳng đứng luôn bám theo 2 mép Silhouette trái/phải đối diện Camera (SkillCyberTechTubeSilhouette),
+        ///   giúp người chơi luôn nhìn thấy rõ thành ống công nghệ trong suốt sắc nét ở mọi góc nghiêng Camera giống hệt 100% ảnh mẫu Panel 3!
+        /// - Vành khóa miệng ống kép trên đỉnh + Vành chân ống + Vòng quét laser chạy dọc thân ống.
+        /// </summary>
+        public static GameObject BuildCyberDataCylinderMesh(string name, Transform parent, float radius, float height, Color bottomColor, Color topColor, int segs = 36, int vRings = 12)
+        {
+            var go = new GameObject(name);
+            if (parent != null) go.transform.SetParent(parent, false);
+
+            Color bCol = new Color(bottomColor.r, bottomColor.g, bottomColor.b, 1f);
+            Color tCol = new Color(topColor.r, topColor.g, topColor.b, 1f);
+            Color whiteHot = new Color(0.94f, 1.0f, 1.0f, 1f);
+
+            // 1. Vỏ ống kính công nghệ ngoài (Outer Translucent Data Tube)
+            var outerGo = new GameObject(name + "_OuterGlassWall");
+            outerGo.transform.SetParent(go.transform, false);
+            var mfOuter = outerGo.AddComponent<MeshFilter>();
+            mfOuter.sharedMesh = CreateTechCylinderRawMesh(name + "_OuterMesh", radius, height, bCol, tCol, 0.92f, segs, vRings, 2f);
+            AttachOwnedMesh(outerGo, mfOuter.sharedMesh);
+            var mrOuter = outerGo.AddComponent<MeshRenderer>();
+            mrOuter.sharedMaterial = GetQuantumCyberDataCylinderMaterial();
+            mrOuter.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mrOuter.receiveShadows = false;
+            mrOuter.sortingOrder = 6;
+
+            // 2. Lõi ống kính công nghệ đồng tâm bên trong (Inner Translucent Data Core) tạo độ dày thành ống thủy tinh 3D
+            var innerGo = new GameObject(name + "_InnerGlassWall");
+            innerGo.transform.SetParent(go.transform, false);
+            var mfInner = innerGo.AddComponent<MeshFilter>();
+            mfInner.sharedMesh = CreateTechCylinderRawMesh(name + "_InnerMesh", radius * 0.88f, height * 0.98f, tCol, bCol, 0.58f, Mathf.Max(20, segs - 8), vRings, 1f);
+            AttachOwnedMesh(innerGo, mfInner.sharedMesh);
+            var mrInner = innerGo.AddComponent<MeshRenderer>();
+            mrInner.sharedMaterial = GetQuantumCyberDataCylinderMaterial();
+            mrInner.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mrInner.receiveShadows = false;
+            mrInner.sortingOrder = 5;
+
+            // 3. Vành khóa miệng ống kép trên đỉnh + Vành chân ống + 2 Thành ống thẳng đứng hướng Camera + Vòng quét
+            var tubeEnhancer = go.AddComponent<SkillCyberTechTube3D>();
+            tubeEnhancer.Init(radius, height, bCol, tCol, whiteHot, outerGo.transform, innerGo.transform, mfOuter, mfInner);
+
+            return go;
+        }
+
+        internal static Mesh CreateTechCylinderRawMesh(string meshName, float radius, float height, Color bottomColor, Color topColor, float opacityScale, int segs, int vRings, float uTile)
+        {
+            int azim = Mathf.Max(16, segs);
+            int rings = Mathf.Max(6, vRings);
+            var verts = new List<Vector3>((azim + 1) * (rings + 1));
+            var uvs = new List<Vector2>((azim + 1) * (rings + 1));
+            var cols = new List<Color>((azim + 1) * (rings + 1));
+            var tris = new List<int>(azim * rings * 6);
+
+            for (int r = 0; r <= rings; r++)
+            {
+                float v = r / (float)rings;
+                float y = v * height;
+                Color c = Color.Lerp(bottomColor, topColor, Mathf.SmoothStep(0f, 1f, v));
+                // Giữ alpha cao (0.78..0.98) để không bị nhân kép làm mờ texture qs_cyber_data_cylinder.png
+                float alphaCurve = Mathf.Lerp(0.96f, 0.76f, Mathf.Sin(v * Mathf.PI));
+                if (v > 0.88f) alphaCurve = Mathf.Lerp(alphaCurve, 0.98f, (v - 0.88f) / 0.12f);
+                c.a = Mathf.Clamp01(alphaCurve * opacityScale);
+
+                for (int s = 0; s <= azim; s++)
+                {
+                    float u = s / (float)azim;
+                    float ang = u * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(ang) * radius, y, Mathf.Sin(ang) * radius));
+                    uvs.Add(new Vector2(u * uTile, v));
+                    cols.Add(c);
+                }
+            }
+
+            int stride = azim + 1;
+            for (int r = 0; r < rings; r++)
+            {
+                for (int s = 0; s < azim; s++)
+                {
+                    int i0 = r * stride + s;
+                    int i1 = i0 + 1;
+                    int i2 = (r + 1) * stride + s;
+                    int i3 = i2 + 1;
+                    tris.Add(i0); tris.Add(i2); tris.Add(i1);
+                    tris.Add(i1); tris.Add(i2); tris.Add(i3);
+                }
+            }
+
+            var mesh = new Mesh { name = meshName };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Tạo Khối Vuông Số Hóa Voxel 3D phát sáng (3D Glowing Cyber Voxel Cube)
+        /// dùng cho hiệu ứng phân rã &amp; tái cấu trúc Voxel trong Phương Án 3 (Cyber-Matrix Voxel Teleport).
+        /// </summary>
+        public static GameObject CreateCyberVoxelCube(string name, Transform parent, float size, Color coreColor, Color rimColor)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            var col = go.GetComponent<Collider>();
+            if (col != null) Object.Destroy(col);
+            if (parent != null) go.transform.SetParent(parent, false);
+            go.transform.localScale = Vector3.one * size;
+
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                mr.sharedMaterial = UnlitAlphaMaterial(new Color(coreColor.r, coreColor.g, coreColor.b, 0.84f));
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.sortingOrder = 8;
+            }
+
+            // Viền sáng sắc nét quanh mặt trên & mặt dưới khối Voxel
+            var topRim = NewPolygon("VoxelTopRim", go.transform, rimColor, 0.707f, size * 0.18f, 4, 45f);
+            topRim.transform.localPosition = new Vector3(0f, 0.505f, 0f);
+            var botRim = NewPolygon("VoxelBotRim", go.transform, rimColor, 0.707f, size * 0.18f, 4, 45f);
+            botRim.transform.localPosition = new Vector3(0f, -0.505f, 0f);
+
+            return go;
+        }
+
+        // =========================================================================
+        // TÀI NGUYÊN SKILL #12: KHIÊN CHẮN PHẠT (VÒM THÁNH KHIÊN LỤC GIÁC 3D - SACRED AEGIS DOME)
+        // =========================================================================
+
+        public static Material GetAegisSacredRunicCircleMaterial()
+        {
+            if (agSacredRunicCircleMat == null)
+            {
+                agSacredRunicCircleMat = CreateSpriteTexMaterial("AegisSacredRunicCircleMat", "Textures/Skills/ag_sacred_runic_circle", 3014);
+                if (agSacredRunicCircleMat.HasProperty("_Cull")) agSacredRunicCircleMat.SetFloat("_Cull", 0f);
+                if (agSacredRunicCircleMat.HasProperty("_CullMode")) agSacredRunicCircleMat.SetFloat("_CullMode", 0f);
+            }
+            return agSacredRunicCircleMat;
+        }
+
+        public static Material GetAegisHoneycombDomeMaterial()
+        {
+            if (agHoneycombDomeMat == null)
+            {
+                agHoneycombDomeMat = CreateSpriteTexMaterial("AegisHoneycombDomeMat", "Textures/Skills/ag_honeycomb_dome", 3017);
+                if (agHoneycombDomeMat.mainTexture != null)
+                {
+                    agHoneycombDomeMat.mainTexture.wrapMode = TextureWrapMode.Repeat;
+                }
+                if (agHoneycombDomeMat.HasProperty("_Cull")) agHoneycombDomeMat.SetFloat("_Cull", 0f);
+                if (agHoneycombDomeMat.HasProperty("_CullMode")) agHoneycombDomeMat.SetFloat("_CullMode", 0f);
+            }
+            return agHoneycombDomeMat;
+        }
+
+        public static Material GetAegisKnightShieldCrestMaterial()
+        {
+            if (agKnightShieldCrestMat == null)
+            {
+                agKnightShieldCrestMat = CreateSpriteTexMaterial("AegisKnightShieldCrestMat", "Textures/Skills/ag_knight_shield_crest", 3020);
+                if (agKnightShieldCrestMat.HasProperty("_Cull")) agKnightShieldCrestMat.SetFloat("_Cull", 0f);
+                if (agKnightShieldCrestMat.HasProperty("_CullMode")) agKnightShieldCrestMat.SetFloat("_CullMode", 0f);
+            }
+            return agKnightShieldCrestMat;
+        }
+
+        public static Material GetAegisResurrectionSunburstMaterial()
+        {
+            if (agResurrectionSunburstMat == null)
+            {
+                agResurrectionSunburstMat = CreateSpriteTexMaterial("AegisResurrectionSunburstMat", "Textures/Skills/ag_resurrection_sunburst", 3015);
+                if (agResurrectionSunburstMat.HasProperty("_Cull")) agResurrectionSunburstMat.SetFloat("_Cull", 0f);
+                if (agResurrectionSunburstMat.HasProperty("_CullMode")) agResurrectionSunburstMat.SetFloat("_CullMode", 0f);
+            }
+            return agResurrectionSunburstMat;
+        }
+
+        public static Material GetAegisHexShardTileMaterial()
+        {
+            if (agHexShardTileMat == null)
+            {
+                agHexShardTileMat = CreateSpriteTexMaterial("AegisHexShardTileMat", "Textures/Skills/ag_hex_shard_tile", 3022);
+                if (agHexShardTileMat.HasProperty("_Cull")) agHexShardTileMat.SetFloat("_Cull", 0f);
+                if (agHexShardTileMat.HasProperty("_CullMode")) agHexShardTileMat.SetFloat("_CullMode", 0f);
+            }
+            return agHexShardTileMat;
+        }
+
+        // =========================================================================
+        // TÀI NGUYÊN SKILL #04: CÚ ĐÁNH SIÊU THANH (MŨI TÊN NEON RỖNG & LỐC XOÁY LỬA - PHIÊN BẢN 1)
+        // =========================================================================
+
+        public static Material GetOverdriveFireVortexMaterial()
+        {
+            if (odFireVortexMat == null)
+            {
+                odFireVortexMat = CreateSpriteTexMaterial("OverdriveFireVortexMat", "Textures/Skills/od_fire_vortex_aura", 3013);
+                if (odFireVortexMat.HasProperty("_Cull")) odFireVortexMat.SetFloat("_Cull", 0f);
+                if (odFireVortexMat.HasProperty("_CullMode")) odFireVortexMat.SetFloat("_CullMode", 0f);
+            }
+            return odFireVortexMat;
+        }
+
+        public static Material GetOverdriveHollowChevronMaterial()
+        {
+            if (odHollowChevronMat == null)
+            {
+                odHollowChevronMat = CreateSpriteTexMaterial("OverdriveHollowChevronMat", "Textures/Skills/od_hollow_neon_chevron", 3018);
+                if (odHollowChevronMat.HasProperty("_Cull")) odHollowChevronMat.SetFloat("_Cull", 0f);
+                if (odHollowChevronMat.HasProperty("_CullMode")) odHollowChevronMat.SetFloat("_CullMode", 0f);
+            }
+            return odHollowChevronMat;
+        }
+
+        /// <summary>
+        /// Tạo Vòm Thánh Khiên Lục Giác Tổ Ong 3D (BuildSacredAegisHoneycombDomeMesh - Phương Án 1: Sacred Aegis Dome):
+        /// Bán cầu 3D phủ texture ag_honeycomb_dome.png với Vertex Color chuyển sắc từ Vàng Hoàng Gia (#FFD448) ở chân vòm
+        /// sang Xanh Thánh Quang (#30F2FF) và Trắng Kim Cương trên đỉnh vòm, trong trẻo nhìn rõ bi cái bên trong.
+        /// </summary>
+        public static GameObject BuildSacredAegisHoneycombDomeMesh(string name, Transform parent, float radius, float heightScale = 1.02f, int azimSegs = 40, int elevRings = 16)
+        {
+            int segs = Mathf.Max(16, azimSegs);
+            int rings = Mathf.Max(8, elevRings);
+            var verts = new List<Vector3>((segs + 1) * (rings + 1));
+            var uvs = new List<Vector2>((segs + 1) * (rings + 1));
+            var cols = new List<Color>((segs + 1) * (rings + 1));
+            var tris = new List<int>(segs * rings * 6);
+
+            Color royalGold = new Color(1.00f, 0.84f, 0.28f, 1f);
+            Color warmGold = new Color(1.00f, 0.92f, 0.52f, 1f);
+            Color celestialCyan = new Color(0.22f, 0.94f, 1.00f, 1f);
+            Color iceDiamond = new Color(0.82f, 0.99f, 1.00f, 1f);
+
+            for (int r = 0; r <= rings; r++)
+            {
+                float v = r / (float)rings; // 0 = base rim on felt, 1 = apex
+                float elevRad = v * (Mathf.PI * 0.5f);
+                float horizR = Mathf.Cos(elevRad) * radius;
+                float vertY = Mathf.Sin(elevRad) * radius * heightScale;
+
+                Color ringCol;
+                if (v < 0.28f)
+                    ringCol = Color.Lerp(royalGold, warmGold, v / 0.28f);
+                else if (v < 0.68f)
+                    ringCol = Color.Lerp(warmGold, celestialCyan, (v - 0.28f) / 0.40f);
+                else
+                    ringCol = Color.Lerp(celestialCyan, iceDiamond, (v - 0.68f) / 0.32f);
+
+                // Giữ alpha cao (0.82..0.98) để các đường vân tổ ong sáng rõ rực rỡ, phần bên trong ô đã có alpha mềm trong PNG
+                float rimBoost = (v < 0.18f) ? (1f - v / 0.18f) * 0.15f : 0f;
+                ringCol.a = Mathf.Clamp01(0.84f + rimBoost);
+
+                for (int s = 0; s <= segs; s++)
+                {
+                    float u = s / (float)segs;
+                    float azimRad = u * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(azimRad) * horizR, vertY, Mathf.Sin(azimRad) * horizR));
+                    uvs.Add(new Vector2(u * 4f, v * 2.0f));
+                    cols.Add(ringCol);
+                }
+            }
+
+            int stride = segs + 1;
+            for (int r = 0; r < rings; r++)
+            {
+                for (int s = 0; s < segs; s++)
+                {
+                    int i0 = r * stride + s;
+                    int i1 = i0 + 1;
+                    int i2 = (r + 1) * stride + s;
+                    int i3 = i2 + 1;
+                    tris.Add(i0); tris.Add(i2); tris.Add(i1);
+                    tris.Add(i1); tris.Add(i2); tris.Add(i3);
+                }
+            }
+
+            var mesh = new Mesh { name = "SacredAegisHoneycombDomeMesh" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+
+            var go = new GameObject(name);
+            if (parent != null) go.transform.SetParent(parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+            AttachOwnedMesh(go, mesh);
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = GetAegisHoneycombDomeMaterial();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.sortingOrder = 5;
+            return go;
+        }
+
+        /// <summary>
+        /// Tạo Mesh hình trụ/hình nón cụt rỗng 2 đầu (Open-Ended Volumetric Cylinder Mesh) có chuyển sắc và độ trong suốt mềm mại từ đáy lên đỉnh,
+        /// dùng cho:
+        /// 1. Cột Sáng Hồi Sinh Thánh Quang 3D (Divine Light Pillar) của Khiên Chắn Phạt (#12).
+        /// 2. Quầng Lửa Bốc Cao Quanh Bi Mục Tiêu (Target Ball Rising Flame Crown) của Cú Đánh Siêu Thanh (#04 - Phiên Bản 1).
+        /// </summary>
+        public static GameObject BuildVolumetricOpenCylinder(string name, Transform parent, float radiusBottom, float radiusTop, float height, Color bottomColor, Color midColor, Color topColor, float bottomAlpha, float midAlpha, float topAlpha, int segs = 36, int vRings = 12, int sortingOrder = 5)
+        {
+            int azim = Mathf.Max(16, segs);
+            int rings = Mathf.Max(4, vRings);
+            var verts = new List<Vector3>((azim + 1) * (rings + 1));
+            var uvs = new List<Vector2>((azim + 1) * (rings + 1));
+            var cols = new List<Color>((azim + 1) * (rings + 1));
+            var tris = new List<int>(azim * rings * 6);
+
+            for (int r = 0; r <= rings; r++)
+            {
+                float v = r / (float)rings;
+                float y = v * height;
+                float rad = Mathf.Lerp(radiusBottom, radiusTop, v);
+
+                Color c = v < 0.45f
+                    ? Color.Lerp(bottomColor, midColor, v / 0.45f)
+                    : Color.Lerp(midColor, topColor, (v - 0.45f) / 0.55f);
+
+                float a = v < 0.35f
+                    ? Mathf.Lerp(bottomAlpha, midAlpha, v / 0.35f)
+                    : Mathf.Lerp(midAlpha, topAlpha, (v - 0.35f) / 0.65f);
+                c.a = Mathf.Clamp01(a);
+
+                for (int s = 0; s <= azim; s++)
+                {
+                    float u = s / (float)azim;
+                    float ang = u * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(ang) * rad, y, Mathf.Sin(ang) * rad));
+                    uvs.Add(new Vector2(u, v));
+                    cols.Add(c);
+                }
+            }
+
+            int stride = azim + 1;
+            for (int r = 0; r < rings; r++)
+            {
+                for (int s = 0; s < azim; s++)
+                {
+                    int i0 = r * stride + s;
+                    int i1 = i0 + 1;
+                    int i2 = (r + 1) * stride + s;
+                    int i3 = i2 + 1;
+                    // Vẽ cả 2 mặt trong/ngoài
+                    tris.Add(i0); tris.Add(i2); tris.Add(i1);
+                    tris.Add(i1); tris.Add(i2); tris.Add(i3);
+                    tris.Add(i0); tris.Add(i1); tris.Add(i2);
+                    tris.Add(i1); tris.Add(i3); tris.Add(i2);
+                }
+            }
+
+            var mesh = new Mesh { name = name + "_Mesh" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+
+            var go = new GameObject(name);
+            if (parent != null) go.transform.SetParent(parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+            AttachOwnedMesh(go, mesh);
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = UnlitAlphaMaterial(Color.white);
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.sortingOrder = sortingOrder;
+            return go;
+        }
+
+        /// <summary>
+        /// Tạo Mũi Tên Neon Rỗng Viền Kép (Double-Outlined Hollow Neon Chevron - Phiên Bản 1 của Cú Đánh Siêu Thanh #04):
+        /// Vẽ một hình chữ V khép kín có độ dày cánh (hollow polygon 6 đỉnh), bên trong rỗng hoàn toàn giống hệt 100% ảnh mẫu Phiên Bản 1!
+        /// Mũi nhọn hướng về trục +Z cục bộ.
+        /// </summary>
+        public static LineRenderer NewHollowChevronOutline(string name, Transform parent, Color color, float halfSpanX, float lengthZ, float ribbonThicknessZ, float lineWidth)
+        {
+            var lr = NewLine(name, parent, color, lineWidth, true, 6, false);
+            lr.sharedMaterial = UnlitAlphaMaterial(Color.white);
+            lr.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            lr.alignment = LineAlignment.TransformZ;
+            lr.numCornerVertices = 3;
+
+            // Trong hệ trục của NewLine xoay Euler(90, 0, 0): trục +Y local tương ứng với +Z của parent!
+            float tipY = lengthZ * 0.5f;
+            float tailOuterY = -lengthZ * 0.5f;
+            float innerTipY = tipY - ribbonThicknessZ;
+            float tailInnerY = tailOuterY - ribbonThicknessZ * 0.85f;
+            float innerSpanX = Mathf.Max(0.004f, halfSpanX * 0.86f);
+
+            // 6 đỉnh tạo thành đường viền khép kín của Mũi Tên Neon Rỗng (>)
+            lr.SetPosition(0, new Vector3(-halfSpanX, tailOuterY, 0f)); // Đỉnh cánh trái ngoài
+            lr.SetPosition(1, new Vector3(0f, tipY, 0f));               // Mũi nhọn ngoài (+Z)
+            lr.SetPosition(2, new Vector3(halfSpanX, tailOuterY, 0f));  // Đỉnh cánh phải ngoài
+            lr.SetPosition(3, new Vector3(innerSpanX, tailInnerY, 0f)); // Đỉnh cánh phải trong
+            lr.SetPosition(4, new Vector3(0f, innerTipY, 0f));          // Hõm mũi nhọn trong
+            lr.SetPosition(5, new Vector3(-innerSpanX, tailInnerY, 0f));// Đỉnh cánh trái trong
+            return lr;
+        }
+    }
+
+    /// <summary>
+    /// Component điều khiển Ống Trụ Công Nghệ Trong Suốt 3D (SkillCyberTechTube3D):
+    /// - Duy trì 2 đường thành ống thẳng đứng (Left/Right Silhouette Glass Edges) luôn hướng vuông góc Camera
+    ///   để nhìn từ bất kỳ góc độ nào cũng thấy rõ thành ống công nghệ trong suốt giống hệt ảnh mẫu Panel 3.
+    /// - Xoay ngược chiều 2 lớp vỏ ống dữ liệu và di chuyển vòng quét laser (ScanRing) dọc thân ống.
+    /// </summary>
+    public class SkillCyberTechTube3D : MonoBehaviour
+    {
+        private float radius;
+        private float height;
+        private Color bottomCol;
+        private Color topCol;
+        private Color whiteCol;
+        private Transform outerWall;
+        private Transform innerWall;
+        private MeshFilter outerMf;
+        private MeshFilter innerMf;
+        private LineRenderer leftEdgeGlow;
+        private LineRenderer leftEdgeCore;
+        private LineRenderer rightEdgeGlow;
+        private LineRenderer rightEdgeCore;
+        private LineRenderer topRimOuter;
+        private LineRenderer topRimCore;
+        private LineRenderer topRimSub;
+        private LineRenderer botRim;
+        private LineRenderer scanRing;
+
+        public void Init(float r, float h, Color bCol, Color tCol, Color wCol, Transform outerT, Transform innerT, MeshFilter mfO, MeshFilter mfI)
+        {
+            radius = r;
+            height = h;
+            bottomCol = bCol;
+            topCol = tCol;
+            whiteCol = wCol;
+            outerWall = outerT;
+            innerWall = innerT;
+            outerMf = mfO;
+            innerMf = mfI;
+
+            float edgeGlowW = Mathf.Clamp(r * 0.14f, 0.0032f, 0.0068f);
+            float edgeCoreW = Mathf.Clamp(r * 0.055f, 0.0014f, 0.0028f);
+
+            // Hai đường thành ống thẳng đứng (Silhouette Glass Walls) bên trái & bên phải
+            leftEdgeGlow = SkillFx.NewLine("TubeLeftWallGlow", transform, new Color(bCol.r, bCol.g, bCol.b, 0.55f), edgeGlowW, false, 2, true);
+            leftEdgeGlow.alignment = LineAlignment.View;
+            leftEdgeCore = SkillFx.NewLine("TubeLeftWallCore", transform, wCol, edgeCoreW, false, 2, true);
+            leftEdgeCore.alignment = LineAlignment.View;
+
+            rightEdgeGlow = SkillFx.NewLine("TubeRightWallGlow", transform, new Color(bCol.r, bCol.g, bCol.b, 0.55f), edgeGlowW, false, 2, true);
+            rightEdgeGlow.alignment = LineAlignment.View;
+            rightEdgeCore = SkillFx.NewLine("TubeRightWallCore", transform, wCol, edgeCoreW, false, 2, true);
+            rightEdgeCore.alignment = LineAlignment.View;
+
+            // Vành miệng ống kép trên đỉnh (Top Double Glowing Rim)
+            topRimOuter = SkillFx.NewCircle("TubeTopOuterRim", transform, tCol, r, edgeGlowW * 0.72f, 36);
+            topRimOuter.transform.localPosition = new Vector3(0f, h, 0f);
+
+            topRimCore = SkillFx.NewCircle("TubeTopCoreRim", transform, wCol, r, edgeCoreW * 0.85f, 36);
+            topRimCore.transform.localPosition = new Vector3(0f, h, 0f);
+
+            topRimSub = SkillFx.NewCircle("TubeTopSubRim", transform, Color.Lerp(bCol, tCol, 0.65f), r * 0.99f, edgeCoreW * 0.95f, 36);
+            topRimSub.transform.localPosition = new Vector3(0f, h * 0.92f, 0f);
+
+            // Vành chân ống (Bottom Tube Base Rim)
+            botRim = SkillFx.NewCircle("TubeBottomRim", transform, bCol, r, edgeGlowW * 0.68f, 36);
+            botRim.transform.localPosition = new Vector3(0f, 0.002f, 0f);
+
+            // Vòng quét Hologram trượt dọc thân ống (Animated Scan Ring)
+            scanRing = SkillFx.NewCircle("TubeScanRing", transform, Color.Lerp(bCol, wCol, 0.5f), r * 1.005f, edgeCoreW * 0.90f, 36);
+            scanRing.transform.localPosition = new Vector3(0f, h * 0.5f, 0f);
+
+            ApplyGradientToVerticalLines();
+            UpdateSilhouetteWalls();
+        }
+
+        public void SetColors(Color newBottom, Color newTop)
+        {
+            bottomCol = new Color(newBottom.r, newBottom.g, newBottom.b, 1f);
+            topCol = new Color(newTop.r, newTop.g, newTop.b, 1f);
+
+            if (outerMf != null && outerMf.sharedMesh != null)
+            {
+                RecolorCylinderMesh(outerMf.sharedMesh, bottomCol, topCol, 0.92f);
+            }
+            if (innerMf != null && innerMf.sharedMesh != null)
+            {
+                RecolorCylinderMesh(innerMf.sharedMesh, topCol, bottomCol, 0.58f);
+            }
+
+            ApplyGradientToVerticalLines();
+        }
+
+        private static void RecolorCylinderMesh(Mesh m, Color bCol, Color tCol, float opacityScale)
+        {
+            var verts = m.vertices;
+            var cols = new Color[verts.Length];
+            float maxH = 0.001f;
+            for (int i = 0; i < verts.Length; i++)
+                if (verts[i].y > maxH) maxH = verts[i].y;
+
+            for (int i = 0; i < verts.Length; i++)
+            {
+                float v = Mathf.Clamp01(verts[i].y / maxH);
+                Color c = Color.Lerp(bCol, tCol, Mathf.SmoothStep(0f, 1f, v));
+                float alphaCurve = Mathf.Lerp(0.96f, 0.76f, Mathf.Sin(v * Mathf.PI));
+                if (v > 0.88f) alphaCurve = Mathf.Lerp(alphaCurve, 0.98f, (v - 0.88f) / 0.12f);
+                c.a = Mathf.Clamp01(alphaCurve * opacityScale);
+                cols[i] = c;
+            }
+            m.colors = cols;
+        }
+
+        private void ApplyGradientToVerticalLines()
+        {
+            Color bGlow = new Color(bottomCol.r, bottomCol.g, bottomCol.b, 0.65f);
+            Color tGlow = new Color(topCol.r, topCol.g, topCol.b, 0.55f);
+            Color bCore = Color.Lerp(bottomCol, whiteCol, 0.65f);
+            Color tCore = Color.Lerp(topCol, whiteCol, 0.50f);
+
+            if (leftEdgeGlow != null) { leftEdgeGlow.startColor = bGlow; leftEdgeGlow.endColor = tGlow; }
+            if (rightEdgeGlow != null) { rightEdgeGlow.startColor = bGlow; rightEdgeGlow.endColor = tGlow; }
+            if (leftEdgeCore != null) { leftEdgeCore.startColor = bCore; leftEdgeCore.endColor = tCore; }
+            if (rightEdgeCore != null) { rightEdgeCore.startColor = bCore; rightEdgeCore.endColor = tCore; }
+
+            if (topRimOuter != null) { topRimOuter.startColor = topCol; topRimOuter.endColor = topCol; }
+            if (topRimSub != null)
+            {
+                Color sub = Color.Lerp(bottomCol, topCol, 0.65f);
+                topRimSub.startColor = sub;
+                topRimSub.endColor = sub;
+            }
+            if (botRim != null) { botRim.startColor = bottomCol; botRim.endColor = bottomCol; }
+            if (scanRing != null)
+            {
+                Color sc = Color.Lerp(bottomCol, whiteCol, 0.55f);
+                scanRing.startColor = sc;
+                scanRing.endColor = sc;
+            }
+        }
+
+        private void LateUpdate()
+        {
+            float dt = Time.deltaTime;
+            if (outerWall != null) outerWall.Rotate(0f, 28f * dt, 0f, Space.Self);
+            if (innerWall != null) innerWall.Rotate(0f, -42f * dt, 0f, Space.Self);
+
+            if (scanRing != null)
+            {
+                float scanPhase = Mathf.Repeat(Time.time * 0.72f, 1f);
+                float scanY = Mathf.Lerp(0.008f, height * 0.94f, scanPhase);
+                scanRing.transform.localPosition = new Vector3(0f, scanY, 0f);
+            }
+
+            UpdateSilhouetteWalls();
+        }
+
+        private void UpdateSilhouetteWalls()
+        {
+            var cam = UnityEngine.Camera.main;
+            Vector3 worldPos = transform.position;
+            Vector3 toCam = cam != null ? (cam.transform.position - worldPos) : new Vector3(0f, 1f, -1f);
+            toCam.y = 0f;
+            if (toCam.sqrMagnitude < 0.0001f) toCam = Vector3.back;
+            toCam.Normalize();
+
+            // Vector tiếp tuyến ngang vuông góc với hướng nhìn Camera trong không gian local của ống trụ
+            Vector3 worldSide = new Vector3(-toCam.z, 0f, toCam.x);
+            Vector3 localSide = transform.InverseTransformDirection(worldSide);
+            localSide.y = 0f;
+            if (localSide.sqrMagnitude < 0.0001f) localSide = Vector3.right;
+            localSide.Normalize();
+
+            Vector3 leftBot = localSide * radius;
+            Vector3 leftTop = leftBot + new Vector3(0f, height, 0f);
+            Vector3 rightBot = -localSide * radius;
+            Vector3 rightTop = rightBot + new Vector3(0f, height, 0f);
+
+            if (leftEdgeGlow != null)
+            {
+                leftEdgeGlow.SetPosition(0, leftBot);
+                leftEdgeGlow.SetPosition(1, leftTop);
+            }
+            if (leftEdgeCore != null)
+            {
+                leftEdgeCore.SetPosition(0, leftBot);
+                leftEdgeCore.SetPosition(1, leftTop);
+            }
+            if (rightEdgeGlow != null)
+            {
+                rightEdgeGlow.SetPosition(0, rightBot);
+                rightEdgeGlow.SetPosition(1, rightTop);
+            }
+            if (rightEdgeCore != null)
+            {
+                rightEdgeCore.SetPosition(0, rightBot);
+                rightEdgeCore.SetPosition(1, rightTop);
+            }
         }
     }
 }

@@ -7,74 +7,254 @@ using Game.Billiards.Network;
 namespace Game.Billiards.UI
 {
     /// <summary>
-    /// Huy hiệu hiển thị tín hiệu sóng Wi-Fi + Ping (ms) và cảnh báo khi mạng yếu/delay khiến game bị khựng.
-    /// Chỉ hiển thị trong chế độ Đấu Online 1v1; tự động ẩn hoàn toàn khi Đấu với Máy (AI).
+    /// Huy hiệu chỉ số hệ thống [⚡ FPS] (Offline) / [⚡ FPS | 📶 Ping] (Online) cố định tại Góc Trên Trái (Vị trí A).
+    /// - Luôn hiển thị mặc định trong trận, không cần bật/tắt.
+    /// - Chỉ dùng để quan sát (raycastTarget = false, blocksRaycasts = false, không click, không phóng to).
+    /// - Giữ kích thước gọn <= 156px để không bao giờ chạm vào khung PlayerLeftPanel (x = 184px),
+    ///   khi mạng yếu thì hiển thị nhãn cảnh báo phụ ngay bên dưới viên thuốc chính.
     /// </summary>
     public class NetworkStatusIndicatorUI : MonoBehaviour
     {
+        private const float OfflinePillWidth = 102f;
+        private const float OnlinePillWidth = 160f;
+        private const float PillHeight = 32f;
+
         private RectTransform pillRt;
-        private CanvasGroup canvasGroup;
+        private CanvasGroup rootCanvasGroup;
         private SkewedPanelGraphic bodyGraphic;
         private BorderProgressGraphic borderGraphic;
+
+        private FpsBoltGraphic fpsBoltIcon;
+        private Text fpsText;
+        private RectTransform fpsTextRt;
+
+        private GameObject onlineGroupGo;
+        private Image dividerImage;
         private WifiSignalGraphic wifiIcon;
-        private Text statusText;
+        private Text pingText;
+
+        private GameObject warningSubGo;
+        private SkewedPanelGraphic warningSubBody;
+        private BorderProgressGraphic warningSubBorder;
+        private Text warningSubText;
 
         private NetworkMatchManager netMatchManager;
         private float nextSearchTime;
-        private float currentWidth = 108f;
+
+        // Bộ đo FPS trung bình trượt 0.5s (0 GC Alloc)
+        private int fpsFrameAccum;
+        private float fpsTimeAccum;
+        private float nextFpsRefreshTime;
+        private int currentFps = 60;
+        private int lastDisplayedFps = -1;
+
         private int lastDisplayedPing = -1;
+        private bool lastOnlineState = false;
         private bool lastDelayingState = false;
         private bool lastConnectionLostState = false;
+        private bool initializedOnce = false;
         private float nextPingTextRefreshTime = 0f;
 
         private static readonly Color BodyNormal = new Color(0.05f, 0.11f, 0.20f, 0.90f);
         private static readonly Color BodyWarning = new Color(0.34f, 0.07f, 0.09f, 0.96f);
+        private static readonly Color BorderNormal = new Color(0.25f, 0.70f, 0.95f, 0.52f);
 
-        private static readonly Color ColorGood = new Color(0.18f, 0.88f, 0.48f, 1f);   // Xanh lá (< 120ms)
-        private static readonly Color ColorFair = new Color(0.98f, 0.68f, 0.18f, 1f);   // Vàng cam (120 - 220ms)
-        private static readonly Color ColorWeak = new Color(1.00f, 0.30f, 0.30f, 1f);   // Đỏ (> 220ms / Delay)
+        private static readonly Color ColorGood = new Color(0.18f, 0.88f, 0.48f, 1f);   // Tốt: FPS >= 45 / Ping <= 120ms
+        private static readonly Color ColorFair = new Color(0.98f, 0.68f, 0.18f, 1f);   // Khá: FPS 28-44 / Ping 121-220ms
+        private static readonly Color ColorWeak = new Color(1.00f, 0.30f, 0.30f, 1f);   // Kém: FPS < 28 / Ping > 220ms
 
         public static NetworkStatusIndicatorUI Ensure(GameplayHUD hud)
         {
-            if (hud == null) return null;
-            var existing = hud.GetComponentInChildren<NetworkStatusIndicatorUI>(true);
-            if (existing != null) return existing;
+            Canvas canvas = FindGameplayCanvas(hud);
+            if (canvas == null) return null;
 
-            var go = new GameObject("NetworkStatusIndicator", typeof(RectTransform));
-            go.transform.SetParent(hud.transform, false);
+            int uiLayer = LayerMask.NameToLayer("UI");
+            if (uiLayer < 0) uiLayer = canvas.gameObject.layer;
+
+            var existing = canvas.GetComponentInChildren<NetworkStatusIndicatorUI>(true);
+            if (existing == null) existing = FindObjectOfType<NetworkStatusIndicatorUI>(true);
+
+            if (existing != null)
+            {
+                if (existing.transform.parent != canvas.transform)
+                {
+                    existing.transform.SetParent(canvas.transform, false);
+                }
+                if (!existing.gameObject.activeSelf) existing.gameObject.SetActive(true);
+                SetLayerRecursive(existing.gameObject, uiLayer);
+                PlaceBeforeModals(existing.transform, canvas.transform);
+                existing.EnsureBuilt();
+                return existing;
+            }
+
+            var go = new GameObject("NetworkStatusIndicator", typeof(RectTransform), typeof(CanvasGroup));
+            go.layer = uiLayer;
+            go.transform.SetParent(canvas.transform, false);
+            PlaceBeforeModals(go.transform, canvas.transform);
+
             var indicator = go.AddComponent<NetworkStatusIndicatorUI>();
-            indicator.Build();
+            indicator.EnsureBuilt();
+            SetLayerRecursive(go, uiLayer);
             return indicator;
+        }
+
+        private static void PlaceBeforeModals(Transform indicatorTrans, Transform canvasTrans)
+        {
+            if (indicatorTrans == null || canvasTrans == null) return;
+            Transform modals = canvasTrans.Find("ModalsContainer");
+            if (modals != null)
+            {
+                int modalIdx = modals.GetSiblingIndex();
+                indicatorTrans.SetSiblingIndex(Mathf.Max(0, modalIdx));
+            }
+            else
+            {
+                indicatorTrans.SetAsLastSibling();
+            }
+        }
+
+        private static void SetLayerRecursive(GameObject obj, int layer)
+        {
+            if (obj == null || layer < 0) return;
+            obj.layer = layer;
+            Transform tr = obj.transform;
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                SetLayerRecursive(tr.GetChild(i).gameObject, layer);
+            }
+        }
+
+        private static Canvas FindGameplayCanvas(GameplayHUD hud)
+        {
+            if (hud != null)
+            {
+                if (hud.PlayerLeftPanel != null)
+                {
+                    var c = hud.PlayerLeftPanel.GetComponentInParent<Canvas>();
+                    if (c != null && c.renderMode != RenderMode.WorldSpace) return c.rootCanvas != null ? c.rootCanvas : c;
+                }
+                if (hud.PowerBar != null)
+                {
+                    var c = hud.PowerBar.GetComponentInParent<Canvas>();
+                    if (c != null && c.renderMode != RenderMode.WorldSpace) return c.rootCanvas != null ? c.rootCanvas : c;
+                }
+                var parentCanvas = hud.GetComponentInParent<Canvas>();
+                if (parentCanvas != null && parentCanvas.renderMode != RenderMode.WorldSpace) return parentCanvas.rootCanvas != null ? parentCanvas.rootCanvas : parentCanvas;
+            }
+
+            var canvases = FindObjectsOfType<Canvas>(true);
+            foreach (var c in canvases)
+            {
+                if (c != null && c.name == "GameplayCanvas" && c.renderMode != RenderMode.WorldSpace)
+                {
+                    return c;
+                }
+            }
+
+            foreach (var c in canvases)
+            {
+                if (c != null && c.renderMode != RenderMode.WorldSpace)
+                {
+                    return c;
+                }
+            }
+
+            return null;
+        }
+
+        private void OnEnable()
+        {
+            LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
+            LocalizationManager.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        private void OnDisable()
+        {
+            LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
+        }
+
+        private void HandleLanguageChanged()
+        {
+            lastDisplayedPing = -1;
+            if (pillRt != null) RefreshState(true);
+        }
+
+        public void EnsureBuilt()
+        {
+            if (pillRt != null)
+            {
+                ApplyTopLeftAnchor();
+                DisableAllRaycasts();
+                return;
+            }
+
+            Build();
+        }
+
+        private void ApplyTopLeftAnchor()
+        {
+            var rootRt = (RectTransform)transform;
+            // Vị trí [A]: Góc Trên Trái, đối xứng gương với cụm nút Hướng dẫn / Luật / Menu góc trên phải
+            rootRt.anchorMin = new Vector2(0f, 1f);
+            rootRt.anchorMax = new Vector2(0f, 1f);
+            rootRt.pivot = new Vector2(0f, 1f);
+            rootRt.anchoredPosition = new Vector2(14f, -14f);
+            rootRt.sizeDelta = new Vector2(OnlinePillWidth, 64f);
+
+            rootCanvasGroup = GetComponent<CanvasGroup>();
+            if (rootCanvasGroup == null) rootCanvasGroup = gameObject.AddComponent<CanvasGroup>();
+            rootCanvasGroup.alpha = 1f;
+            rootCanvasGroup.blocksRaycasts = false;
+            rootCanvasGroup.interactable = false;
+        }
+
+        private void DisableAllRaycasts()
+        {
+            foreach (var g in GetComponentsInChildren<Graphic>(true))
+            {
+                if (g != null) g.raycastTarget = false;
+            }
+            foreach (var cg in GetComponentsInChildren<CanvasGroup>(true))
+            {
+                if (cg != null)
+                {
+                    cg.blocksRaycasts = false;
+                    cg.interactable = false;
+                }
+            }
         }
 
         private void Build()
         {
-            var rootRt = (RectTransform)transform;
-            rootRt.anchorMin = new Vector2(0.5f, 1f);
-            rootRt.anchorMax = new Vector2(0.5f, 1f);
-            rootRt.pivot = new Vector2(0.5f, 1f);
-            rootRt.anchoredPosition = new Vector2(0f, -92f);
-            rootRt.sizeDelta = new Vector2(360f, 34f);
+            // Dọn các con cũ nếu nâng cấp từ prefab/scene cũ
+            for (int i = transform.childCount - 1; i >= 0; i--)
+            {
+                Destroy(transform.GetChild(i).gameObject);
+            }
 
-            var pillGo = new GameObject("Pill", typeof(RectTransform), typeof(CanvasRenderer), typeof(SkewedPanelGraphic), typeof(CanvasGroup));
-            pillGo.transform.SetParent(rootRt, false);
+            ApplyTopLeftAnchor();
+
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            // 1. Viên thuốc chính [⚡ 60 FPS] hoặc [⚡ 60 FPS | 📶 36 ms]
+            var pillGo = new GameObject("Pill", typeof(RectTransform), typeof(CanvasRenderer), typeof(SkewedPanelGraphic));
+            pillGo.layer = gameObject.layer;
+            pillGo.transform.SetParent(transform, false);
             pillRt = (RectTransform)pillGo.transform;
-            pillRt.anchorMin = pillRt.anchorMax = new Vector2(0.5f, 0.5f);
-            pillRt.pivot = new Vector2(0.5f, 0.5f);
-            pillRt.sizeDelta = new Vector2(108f, 28f);
+            pillRt.anchorMin = new Vector2(0f, 1f);
+            pillRt.anchorMax = new Vector2(0f, 1f);
+            pillRt.pivot = new Vector2(0f, 1f);
             pillRt.anchoredPosition = Vector2.zero;
-
-            canvasGroup = pillGo.GetComponent<CanvasGroup>();
-            canvasGroup.blocksRaycasts = false;
-            canvasGroup.interactable = false;
+            pillRt.sizeDelta = new Vector2(OfflinePillWidth, PillHeight);
 
             bodyGraphic = pillGo.GetComponent<SkewedPanelGraphic>();
-            bodyGraphic.SetInsets(0f, 7f, 7f, 0f);
+            bodyGraphic.SetInsets(0f, 6f, 6f, 0f);
             bodyGraphic.SetBottomDarken(0.35f);
             bodyGraphic.color = BodyNormal;
             bodyGraphic.raycastTarget = false;
 
             var borderGo = new GameObject("Border", typeof(RectTransform), typeof(CanvasRenderer), typeof(BorderProgressGraphic));
+            borderGo.layer = gameObject.layer;
             borderGo.transform.SetParent(pillRt, false);
             var borderRt = (RectTransform)borderGo.transform;
             borderRt.anchorMin = Vector2.zero;
@@ -83,62 +263,242 @@ namespace Game.Billiards.UI
             borderRt.offsetMax = Vector2.zero;
 
             borderGraphic = borderGo.GetComponent<BorderProgressGraphic>();
-            borderGraphic.SetInsets(0f, 7f, 7f, 0f);
-            borderGraphic.SetBaseColor(new Color(0.25f, 0.70f, 0.95f, 0.55f));
+            borderGraphic.SetInsets(0f, 6f, 6f, 0f);
+            borderGraphic.SetBaseColor(BorderNormal);
             borderGraphic.ClearProgress();
             borderGraphic.raycastTarget = false;
 
-            var iconGo = new GameObject("WifiIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(WifiSignalGraphic));
-            iconGo.transform.SetParent(pillRt, false);
-            var iconRt = (RectTransform)iconGo.transform;
-            iconRt.anchorMin = new Vector2(0f, 0.5f);
-            iconRt.anchorMax = new Vector2(0f, 0.5f);
-            iconRt.pivot = new Vector2(0.5f, 0.5f);
-            iconRt.anchoredPosition = new Vector2(22f, 0f);
-            iconRt.sizeDelta = new Vector2(20f, 16f);
+            // 1A. Cụm FPS bên trái: [⚡] + [60 FPS]
+            var boltGo = new GameObject("FpsBoltIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(FpsBoltGraphic));
+            boltGo.layer = gameObject.layer;
+            boltGo.transform.SetParent(pillRt, false);
+            var boltRt = (RectTransform)boltGo.transform;
+            boltRt.anchorMin = new Vector2(0f, 0.5f);
+            boltRt.anchorMax = new Vector2(0f, 0.5f);
+            boltRt.pivot = new Vector2(0.5f, 0.5f);
+            boltRt.anchoredPosition = new Vector2(15f, 0f);
+            boltRt.sizeDelta = new Vector2(12f, 14f);
 
-            wifiIcon = iconGo.GetComponent<WifiSignalGraphic>();
+            fpsBoltIcon = boltGo.GetComponent<FpsBoltGraphic>();
+            fpsBoltIcon.raycastTarget = false;
+
+            var fpsTextGo = new GameObject("FpsText", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            fpsTextGo.layer = gameObject.layer;
+            fpsTextGo.transform.SetParent(pillRt, false);
+            fpsTextRt = (RectTransform)fpsTextGo.transform;
+            fpsTextRt.anchorMin = new Vector2(0f, 0f);
+            fpsTextRt.anchorMax = new Vector2(0f, 1f);
+            fpsTextRt.pivot = new Vector2(0f, 0.5f);
+            fpsTextRt.anchoredPosition = new Vector2(22f, 0f);
+            fpsTextRt.sizeDelta = new Vector2(68f, 0f);
+
+            fpsText = fpsTextGo.GetComponent<Text>();
+            fpsText.font = font;
+            fpsText.fontSize = 12;
+            fpsText.fontStyle = FontStyle.Bold;
+            fpsText.alignment = TextAnchor.MiddleCenter;
+            fpsText.color = ColorGood;
+            fpsText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            fpsText.verticalOverflow = VerticalWrapMode.Overflow;
+            fpsText.raycastTarget = false;
+
+            // 1B. Cụm Ping bên phải (chỉ bật khi Online): [|] + [📶] + [36 ms]
+            onlineGroupGo = new GameObject("OnlinePingGroup", typeof(RectTransform));
+            onlineGroupGo.layer = gameObject.layer;
+            onlineGroupGo.transform.SetParent(pillRt, false);
+            var onlineRt = (RectTransform)onlineGroupGo.transform;
+            onlineRt.anchorMin = Vector2.zero;
+            onlineRt.anchorMax = Vector2.one;
+            onlineRt.offsetMin = Vector2.zero;
+            onlineRt.offsetMax = Vector2.zero;
+
+            var divGo = new GameObject("Divider", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            divGo.layer = gameObject.layer;
+            divGo.transform.SetParent(onlineRt, false);
+            var divRt = (RectTransform)divGo.transform;
+            divRt.anchorMin = new Vector2(0f, 0.5f);
+            divRt.anchorMax = new Vector2(0f, 0.5f);
+            divRt.pivot = new Vector2(0.5f, 0.5f);
+            divRt.anchoredPosition = new Vector2(82f, 0f);
+            divRt.sizeDelta = new Vector2(1.2f, 14f);
+            dividerImage = divGo.GetComponent<Image>();
+            dividerImage.color = new Color(1f, 1f, 1f, 0.22f);
+            dividerImage.raycastTarget = false;
+
+            var wifiGo = new GameObject("WifiIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(WifiSignalGraphic));
+            wifiGo.layer = gameObject.layer;
+            wifiGo.transform.SetParent(onlineRt, false);
+            var wifiRt = (RectTransform)wifiGo.transform;
+            wifiRt.anchorMin = new Vector2(0f, 0.5f);
+            wifiRt.anchorMax = new Vector2(0f, 0.5f);
+            wifiRt.pivot = new Vector2(0.5f, 0.5f);
+            wifiRt.anchoredPosition = new Vector2(96f, 0f);
+            wifiRt.sizeDelta = new Vector2(18f, 14f);
+
+            wifiIcon = wifiGo.GetComponent<WifiSignalGraphic>();
             wifiIcon.raycastTarget = false;
 
-            var textGo = new GameObject("StatusText", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
-            textGo.transform.SetParent(pillRt, false);
-            var textRt = (RectTransform)textGo.transform;
-            textRt.anchorMin = Vector2.zero;
-            textRt.anchorMax = Vector2.one;
-            textRt.offsetMin = new Vector2(36f, 0f);
-            textRt.offsetMax = new Vector2(-10f, 0f);
+            var pingTextGo = new GameObject("PingText", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            pingTextGo.layer = gameObject.layer;
+            pingTextGo.transform.SetParent(onlineRt, false);
+            var pingTextRt = (RectTransform)pingTextGo.transform;
+            pingTextRt.anchorMin = new Vector2(0f, 0f);
+            pingTextRt.anchorMax = new Vector2(1f, 1f);
+            pingTextRt.offsetMin = new Vector2(106f, 0f);
+            pingTextRt.offsetMax = new Vector2(-6f, 0f);
 
-            statusText = textGo.GetComponent<Text>();
-            statusText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            statusText.fontSize = 13;
-            statusText.fontStyle = FontStyle.Bold;
-            statusText.alignment = TextAnchor.MiddleCenter;
-            statusText.color = Color.white;
-            statusText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            statusText.verticalOverflow = VerticalWrapMode.Overflow;
-            statusText.raycastTarget = false;
+            pingText = pingTextGo.GetComponent<Text>();
+            pingText.font = font;
+            pingText.fontSize = 12;
+            pingText.fontStyle = FontStyle.Bold;
+            pingText.alignment = TextAnchor.MiddleCenter;
+            pingText.color = ColorGood;
+            pingText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            pingText.verticalOverflow = VerticalWrapMode.Overflow;
+            pingText.raycastTarget = false;
 
-            RefreshState();
+            // 2. Viên thuốc phụ báo mạng yếu xổ gọn ngay bên dưới (y = -32) — không phình ngang đè vào PlayerLeftPanel
+            warningSubGo = new GameObject("WarningSubPill", typeof(RectTransform), typeof(CanvasRenderer), typeof(SkewedPanelGraphic));
+            warningSubGo.layer = gameObject.layer;
+            warningSubGo.transform.SetParent(transform, false);
+            var warnRt = (RectTransform)warningSubGo.transform;
+            warnRt.anchorMin = new Vector2(0f, 1f);
+            warnRt.anchorMax = new Vector2(0f, 1f);
+            warnRt.pivot = new Vector2(0f, 1f);
+            warnRt.anchoredPosition = new Vector2(0f, -36f);
+            warnRt.sizeDelta = new Vector2(OnlinePillWidth, 22f);
+
+            warningSubBody = warningSubGo.GetComponent<SkewedPanelGraphic>();
+            warningSubBody.SetInsets(0f, 5f, 5f, 0f);
+            warningSubBody.SetBottomDarken(0.30f);
+            warningSubBody.color = BodyWarning;
+            warningSubBody.raycastTarget = false;
+
+            var warnBorderGo = new GameObject("Border", typeof(RectTransform), typeof(CanvasRenderer), typeof(BorderProgressGraphic));
+            warnBorderGo.layer = gameObject.layer;
+            warnBorderGo.transform.SetParent(warnRt, false);
+            var wbRt = (RectTransform)warnBorderGo.transform;
+            wbRt.anchorMin = Vector2.zero;
+            wbRt.anchorMax = Vector2.one;
+            wbRt.offsetMin = Vector2.zero;
+            wbRt.offsetMax = Vector2.zero;
+
+            warningSubBorder = warnBorderGo.GetComponent<BorderProgressGraphic>();
+            warningSubBorder.SetInsets(0f, 5f, 5f, 0f);
+            warningSubBorder.SetBaseColor(ColorWeak);
+            warningSubBorder.ClearProgress();
+            warningSubBorder.raycastTarget = false;
+
+            var warnTxtGo = new GameObject("WarningText", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            warnTxtGo.layer = gameObject.layer;
+            warnTxtGo.transform.SetParent(warnRt, false);
+            var wtRt = (RectTransform)warnTxtGo.transform;
+            wtRt.anchorMin = Vector2.zero;
+            wtRt.anchorMax = Vector2.one;
+            wtRt.offsetMin = new Vector2(6f, 1f);
+            wtRt.offsetMax = new Vector2(-6f, -1f);
+
+            warningSubText = warnTxtGo.GetComponent<Text>();
+            warningSubText.font = font;
+            warningSubText.fontSize = 10;
+            warningSubText.resizeTextForBestFit = true;
+            warningSubText.resizeTextMinSize = 8;
+            warningSubText.resizeTextMaxSize = 10;
+            warningSubText.fontStyle = FontStyle.Bold;
+            warningSubText.alignment = TextAnchor.MiddleCenter;
+            warningSubText.color = Color.white;
+            warningSubText.raycastTarget = false;
+
+            warningSubGo.SetActive(false);
+
+            DisableAllRaycasts();
+            SampleFps(true);
+            RefreshState(true);
         }
 
         private void Update()
         {
-            RefreshState();
+            if (pillRt == null) return;
+            SampleFps(false);
+            RefreshState(false);
         }
 
-        private void RefreshState()
+        private void SampleFps(bool immediate)
         {
-            if (pillRt == null) return;
-
-            var session = GameSession.Instance;
-            bool isOnline = (session != null && session.CurrentGameMode == GameMode.OnlinePvP) || PhotonNetwork.InRoom;
-            if (!isOnline)
+            float dt = Time.unscaledDeltaTime;
+            if (dt > 0f && dt < 1f)
             {
-                if (pillRt.gameObject.activeSelf) pillRt.gameObject.SetActive(false);
-                return;
+                fpsFrameAccum++;
+                fpsTimeAccum += dt;
             }
 
+            if (immediate)
+            {
+                int target = Application.targetFrameRate > 0 ? Application.targetFrameRate : 60;
+                currentFps = dt > 0.0005f ? Mathf.Clamp(Mathf.RoundToInt(1f / dt), 1, 240) : target;
+                nextFpsRefreshTime = Time.unscaledTime + 0.5f;
+            }
+            else if (Time.unscaledTime >= nextFpsRefreshTime && fpsTimeAccum > 0.05f)
+            {
+                currentFps = Mathf.Clamp(Mathf.RoundToInt(fpsFrameAccum / fpsTimeAccum), 1, 999);
+                fpsFrameAccum = 0;
+                fpsTimeAccum = 0f;
+                nextFpsRefreshTime = Time.unscaledTime + 0.5f;
+            }
+
+            if (currentFps != lastDisplayedFps || immediate)
+            {
+                lastDisplayedFps = currentFps;
+                Color fpsCol = currentFps >= 45 ? ColorGood : (currentFps >= 28 ? ColorFair : ColorWeak);
+                if (fpsText != null)
+                {
+                    fpsText.text = $"{currentFps} FPS";
+                    fpsText.color = fpsCol;
+                }
+                if (fpsBoltIcon != null)
+                {
+                    fpsBoltIcon.SetAccent(fpsCol);
+                }
+            }
+        }
+
+        private void RefreshState(bool forceUpdate)
+        {
+            var session = GameSession.Instance;
+            bool isOnline = (session != null && session.CurrentGameMode == GameMode.OnlinePvP) || PhotonNetwork.InRoom;
+
             if (!pillRt.gameObject.activeSelf) pillRt.gameObject.SetActive(true);
+
+            bool modeChanged = !initializedOnce || forceUpdate || (isOnline != lastOnlineState);
+            initializedOnce = true;
+            lastOnlineState = isOnline;
+
+            if (modeChanged)
+            {
+                if (onlineGroupGo != null && onlineGroupGo.activeSelf != isOnline)
+                {
+                    onlineGroupGo.SetActive(isOnline);
+                }
+
+                pillRt.sizeDelta = new Vector2(isOnline ? OnlinePillWidth : OfflinePillWidth, PillHeight);
+                if (fpsTextRt != null)
+                {
+                    fpsTextRt.sizeDelta = new Vector2(isOnline ? 56f : 68f, 0f);
+                }
+            }
+
+            if (!isOnline)
+            {
+                if (warningSubGo != null && warningSubGo.activeSelf) warningSubGo.SetActive(false);
+                if (modeChanged || lastDelayingState)
+                {
+                    bodyGraphic.color = BodyNormal;
+                    borderGraphic.SetBaseColor(BorderNormal);
+                }
+                lastDelayingState = false;
+                lastConnectionLostState = false;
+                return;
+            }
 
             if (netMatchManager == null && Time.unscaledTime >= nextSearchTime)
             {
@@ -181,37 +541,51 @@ namespace Game.Billiards.UI
                 accent = ColorGood;
             }
 
-            wifiIcon.SetSignal(bars, isDelaying, accent);
-
-            float targetWidth = isDelaying ? 340f : 108f;
-            float targetHeight = isDelaying ? 30f : 26f;
-            if (Mathf.Abs(currentWidth - targetWidth) > 0.05f || lastDelayingState != isDelaying)
-            {
-                currentWidth = Mathf.Lerp(currentWidth, targetWidth, Time.unscaledDeltaTime * 12f);
-                if (Mathf.Abs(currentWidth - targetWidth) <= 0.05f) currentWidth = targetWidth;
-                pillRt.sizeDelta = new Vector2(currentWidth, targetHeight);
-            }
+            if (wifiIcon != null) wifiIcon.SetSignal(bars, isDelaying, accent);
 
             int clampedPing = Mathf.Clamp(ping, 1, 999);
-            bool stateChanged = (lastDelayingState != isDelaying) || (lastConnectionLostState != connectionLost);
-            bool shouldUpdateText = stateChanged || (clampedPing != lastDisplayedPing && Time.unscaledTime >= nextPingTextRefreshTime);
+            bool stateChanged = modeChanged || (lastDelayingState != isDelaying) || (lastConnectionLostState != connectionLost);
+            bool shouldUpdatePingText = stateChanged || (clampedPing != lastDisplayedPing && Time.unscaledTime >= nextPingTextRefreshTime);
+
+            if (shouldUpdatePingText && pingText != null)
+            {
+                lastDisplayedPing = clampedPing;
+                nextPingTextRefreshTime = Time.unscaledTime + 0.5f;
+                pingText.text = connectionLost ? "---" : $"{clampedPing} ms";
+            }
+
+            if (pingText != null && pingText.color != accent)
+            {
+                pingText.color = accent;
+            }
+
+            if (warningSubGo != null && warningSubGo.activeSelf != isDelaying)
+            {
+                warningSubGo.SetActive(isDelaying);
+            }
 
             if (isDelaying)
             {
                 float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7.5f);
-                bodyGraphic.color = Color.Lerp(BodyWarning, new Color(0.48f, 0.09f, 0.12f, 0.98f), pulse);
-                borderGraphic.SetBaseColor(Color.Lerp(new Color(1f, 0.30f, 0.30f, 0.65f), new Color(1f, 0.45f, 0.45f, 1f), pulse));
+                Color warnBodyPulse = Color.Lerp(BodyWarning, new Color(0.48f, 0.09f, 0.12f, 0.98f), pulse);
+                Color warnBorderPulse = Color.Lerp(new Color(1f, 0.30f, 0.30f, 0.65f), new Color(1f, 0.45f, 0.45f, 1f), pulse);
 
-                if (shouldUpdateText)
+                bodyGraphic.color = warnBodyPulse;
+                borderGraphic.SetBaseColor(warnBorderPulse);
+
+                if (warningSubBody != null) warningSubBody.color = warnBodyPulse;
+                if (warningSubBorder != null) warningSubBorder.SetBaseColor(warnBorderPulse);
+
+                if (stateChanged && warningSubText != null)
                 {
-                    lastDisplayedPing = clampedPing;
-                    nextPingTextRefreshTime = Time.unscaledTime + 0.5f;
-                    string msg = connectionLost
+                    warningSubText.text = connectionLost
                         ? LocalizationManager.Get("net_connection_unstable")
-                        : $"{LocalizationManager.Get("net_weak_syncing")} ({clampedPing} ms)";
-                    statusText.text = msg;
+                        : LocalizationManager.Get("net_weak_syncing");
                 }
-                statusText.color = Color.Lerp(new Color(1f, 0.82f, 0.82f, 1f), Color.white, pulse);
+                if (warningSubText != null)
+                {
+                    warningSubText.color = Color.Lerp(new Color(1f, 0.84f, 0.84f, 1f), Color.white, pulse);
+                }
             }
             else
             {
@@ -219,18 +593,54 @@ namespace Game.Billiards.UI
                 {
                     bodyGraphic.color = BodyNormal;
                 }
-                borderGraphic.SetBaseColor(new Color(accent.r, accent.g, accent.b, 0.55f));
-                if (shouldUpdateText)
-                {
-                    lastDisplayedPing = clampedPing;
-                    nextPingTextRefreshTime = Time.unscaledTime + 0.5f;
-                    statusText.text = $"{clampedPing} ms";
-                }
-                if (statusText.color != accent) statusText.color = accent;
+                borderGraphic.SetBaseColor(new Color(accent.r, accent.g, accent.b, 0.52f));
             }
 
             lastDelayingState = isDelaying;
             lastConnectionLostState = connectionLost;
+        }
+    }
+
+    /// <summary>
+    /// Vẽ biểu tượng tia sét vector sắc nét cho chỉ số FPS (0 texture ngoài, raycastTarget = false).
+    /// </summary>
+    public class FpsBoltGraphic : MaskableGraphic
+    {
+        private Color boltColor = new Color(0.18f, 0.88f, 0.48f, 1f);
+
+        public void SetAccent(Color c)
+        {
+            if (boltColor == c) return;
+            boltColor = c;
+            SetVerticesDirty();
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            Rect r = rectTransform.rect;
+            float cx = r.center.x;
+            float cy = r.center.y;
+            float hw = r.width * 0.46f;
+            float hh = r.height * 0.48f;
+
+            // Tia sét 2 tam giác đan chéo sắc nét
+            UIVertex v = UIVertex.simpleVert;
+            v.color = boltColor;
+
+            // Tam giác trên: đỉnh trên-phải -> giữa-trái -> giữa-tâm
+            int baseIdx = vh.currentVertCount;
+            v.position = new Vector2(cx + hw * 0.35f, cy + hh); vh.AddVert(v);
+            v.position = new Vector2(cx - hw, cy - hh * 0.08f); vh.AddVert(v);
+            v.position = new Vector2(cx + hw * 0.12f, cy - hh * 0.08f); vh.AddVert(v);
+            vh.AddTriangle(baseIdx, baseIdx + 1, baseIdx + 2);
+
+            // Tam giác dưới: đỉnh dưới-trái -> giữa-phải -> giữa-tâm
+            baseIdx = vh.currentVertCount;
+            v.position = new Vector2(cx - hw * 0.35f, cy - hh); vh.AddVert(v);
+            v.position = new Vector2(cx + hw, cy + hh * 0.08f); vh.AddVert(v);
+            v.position = new Vector2(cx - hw * 0.12f, cy + hh * 0.08f); vh.AddVert(v);
+            vh.AddTriangle(baseIdx, baseIdx + 1, baseIdx + 2);
         }
     }
 
@@ -259,16 +669,16 @@ namespace Game.Billiards.UI
             vh.Clear();
 
             Rect r = rectTransform.rect;
-            float cx = r.center.x - (showWarningExclamation ? 2.5f : 0f);
-            float baseY = r.yMin + 2.5f;
+            float cx = r.center.x - (showWarningExclamation ? 2.2f : 0f);
+            float baseY = r.yMin + 2.2f;
 
             // 1. Chấm tròn gốc của cột sóng Wi-Fi
             Color dotCol = activeBars >= 1 ? activeColor : DimBarColor;
-            AddDisc(vh, new Vector2(cx, baseY), 1.8f, dotCol, 10);
+            AddDisc(vh, new Vector2(cx, baseY), 1.6f, dotCol, 10);
 
             // 2. Ba cung sóng Wi-Fi (từ thấp lên cao)
-            float[] radii = { 5.0f, 8.5f, 12.0f };
-            float thickness = 1.7f;
+            float[] radii = { 4.5f, 7.6f, 10.7f };
+            float thickness = 1.55f;
             float halfAngleRad = 44f * Mathf.Deg2Rad;
 
             for (int i = 0; i < 3; i++)
@@ -283,17 +693,15 @@ namespace Game.Billiards.UI
             // 3. Dấu chấm than cảnh báo (!) bên phải khi mạng yếu / nghẽn gói
             if (showWarningExclamation)
             {
-                float exX = r.xMax - 2.2f;
+                float exX = r.xMax - 2.0f;
                 Color warnCol = new Color(1f, 0.32f, 0.32f, 1f);
-                // Thân dấu chấm than
                 AddQuad(vh,
-                    new Vector2(exX - 1.1f, baseY + 3.6f),
-                    new Vector2(exX + 1.1f, baseY + 3.6f),
-                    new Vector2(exX + 1.1f, baseY + 11.2f),
-                    new Vector2(exX - 1.1f, baseY + 11.2f),
+                    new Vector2(exX - 1.0f, baseY + 3.2f),
+                    new Vector2(exX + 1.0f, baseY + 3.2f),
+                    new Vector2(exX + 1.0f, baseY + 10.0f),
+                    new Vector2(exX - 1.0f, baseY + 10.0f),
                     warnCol);
-                // Chấm tròn dưới của dấu chấm than
-                AddDisc(vh, new Vector2(exX, baseY + 1.0f), 1.25f, warnCol, 8);
+                AddDisc(vh, new Vector2(exX, baseY + 0.9f), 1.15f, warnCol, 8);
             }
         }
 

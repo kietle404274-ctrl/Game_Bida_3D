@@ -109,6 +109,7 @@ namespace Game.Billiards.Skills
         private Text bannerDesc;
         private Coroutine bannerRoutine;
         private float nextAutoRefreshTime;
+        private int lastSkillTimerTickSec = -1;
 
         public static SkillHudUI Create(SkillMatchController controller)
         {
@@ -134,6 +135,11 @@ namespace Game.Billiards.Skills
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (lastSkillTimerTickSec != -1 && Audio.AudioManager.Instance != null)
+            {
+                Audio.AudioManager.Instance.StopTimerTick();
+                lastSkillTimerTickSec = -1;
+            }
             LocalizationManager.OnLanguageChanged -= Refresh;
             if (ctrl != null) ctrl.OnStateChanged -= Refresh;
             if (selfChipRoot != null && selfChipRoot.gameObject != null) Destroy(selfChipRoot.gameObject);
@@ -423,7 +429,7 @@ namespace Game.Billiards.Skills
         private void BuildOpponentChip()
         {
             // Gắn trực tiếp vào PlayerLeftPanel / PlayerRightPanel để ăn khớp 100% với vị trí thanh tên 2 bên
-            var hud = FindObjectOfType<GameplayHUD>();
+            var hud = GameplayHUD.Instance != null ? GameplayHUD.Instance : FindObjectOfType<GameplayHUD>();
             Transform selfParent = hud != null && hud.PlayerLeftPanel != null ? hud.PlayerLeftPanel.transform : root;
             Transform oppParent = hud != null && hud.PlayerRightPanel != null ? hud.PlayerRightPanel.transform : root;
 
@@ -460,10 +466,14 @@ namespace Game.Billiards.Skills
             if (hud != null && hud.PlayerLeftPanel != null)
             {
                 selfNameCardShield = AegisParallelogramShieldGraphic.CreateOverlay(hud.PlayerLeftPanel.transform, isLeftCard: true);
+                var leftEmoji = hud.PlayerLeftPanel.transform.Find("EmojiReactionBubble");
+                if (leftEmoji != null) leftEmoji.SetAsLastSibling();
             }
             if (hud != null && hud.PlayerRightPanel != null)
             {
                 oppNameCardShield = AegisParallelogramShieldGraphic.CreateOverlay(hud.PlayerRightPanel.transform, isLeftCard: false);
+                var rightEmoji = hud.PlayerRightPanel.transform.Find("EmojiReactionBubble");
+                if (rightEmoji != null) rightEmoji.SetAsLastSibling();
             }
 
             // Popup lá bài lớn khi rê chuột vào chip hoặc click vào khung kỹ năng bên phải
@@ -835,10 +845,11 @@ namespace Game.Billiards.Skills
 
             bool blindingLocal = ctrl.IsMirageBlindingLocal();
             bool mirageOnTable = ctrl.IsMirageActiveOnTable();
-            mirageBar.gameObject.SetActive(blindingLocal);
+            bool oraclePiercing = ctrl.IsLocalOracleSightArmed;
+            mirageBar.gameObject.SetActive(blindingLocal && !oraclePiercing);
             if (mirageVisionOverlay != null)
             {
-                mirageVisionOverlay.SetTargetIntensity(blindingLocal ? 1.0f : (mirageOnTable ? 0.68f : 0f));
+                mirageVisionOverlay.SetTargetIntensity(blindingLocal ? (oraclePiercing ? 0.45f : 1.0f) : (mirageOnTable ? 0.68f : 0f));
             }
         }
 
@@ -964,19 +975,23 @@ namespace Game.Billiards.Skills
             {
                 trapBar.gameObject.SetActive(true);
                 string sName = SkillLocalization.SkillName(ctrl.PlacementSkill);
-                int sec = Mathf.Max(1, Mathf.CeilToInt(ctrl.PlacementRemaining));
+                float rem = ctrl.PlacementRemaining;
+                int sec = Mathf.Max(1, Mathf.CeilToInt(rem));
                 trapBarTitle.text = SkillLocalization.Format("hud_place_your_title", sec, sName);
                 trapBarSub.text = SkillLocalization.Get("hud_place_your_sub");
-                trapBarFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(ctrl.PlacementRemaining / 15f), 1f, 1f);
+                trapBarFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(rem / 15f), 1f, 1f);
+                UpdateSkillTimerTickAudio(rem, sec);
             }
             else if (ctrl.RemotePlacementActive)
             {
                 trapBar.gameObject.SetActive(true);
                 string sName = SkillLocalization.SkillName(ctrl.RemotePlacementSkill);
-                int sec = Mathf.Max(1, Mathf.CeilToInt(ctrl.RemotePlacementRemaining));
+                float rem = ctrl.RemotePlacementRemaining;
+                int sec = Mathf.Max(1, Mathf.CeilToInt(rem));
                 trapBarTitle.text = SkillLocalization.Format("hud_place_opp_title", sec, sName);
                 trapBarSub.text = SkillLocalization.Get("hud_place_opp_sub");
-                trapBarFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(ctrl.RemotePlacementRemaining / 15f), 1f, 1f);
+                trapBarFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(rem / 15f), 1f, 1f);
+                UpdateSkillTimerTickAudio(rem, sec);
             }
             else if (ctrl.TrapPhaseActive)
             {
@@ -984,18 +999,25 @@ namespace Game.Billiards.Skills
                 bool mine = ctrl.TrapPhaseOwner == ctrl.LocalPlayerIndex;
                 var def = SkillDefinitions.Get(ctrl.GetPlayer(ctrl.TrapPhaseOwner).Skill);
                 string sName = def != null ? SkillLocalization.SkillName(def.Id) : "";
-                int sec = Mathf.Max(1, Mathf.CeilToInt(ctrl.TrapPhaseRemaining));
+                float rem = ctrl.TrapPhaseRemaining;
+                int sec = Mathf.Max(1, Mathf.CeilToInt(rem));
                 trapBarTitle.text = mine
                     ? SkillLocalization.Format("hud_trap_your_title", sec, sName)
                     : SkillLocalization.Format("hud_trap_opp_title", sec);
                 trapBarSub.text = mine
                     ? SkillLocalization.Get("hud_trap_your_sub")
                     : SkillLocalization.Get("hud_trap_opp_sub");
-                trapBarFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(ctrl.TrapPhaseRemaining / 6f), 1f, 1f);
+                trapBarFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(rem / 6f), 1f, 1f);
+                UpdateSkillTimerTickAudio(rem, sec);
             }
             else
             {
                 trapBar.gameObject.SetActive(false);
+                if (lastSkillTimerTickSec != -1)
+                {
+                    lastSkillTimerTickSec = -1;
+                    if (Audio.AudioManager.Instance != null) Audio.AudioManager.Instance.StopTimerTick();
+                }
             }
 
             if (mirageBar != null && mirageBar.gameObject.activeSelf)
@@ -1016,6 +1038,18 @@ namespace Game.Billiards.Skills
 
             UpdateTacticalBottomBar();
             UpdateOracleEyeEmblem();
+        }
+
+        private void UpdateSkillTimerTickAudio(float remaining, int wholeSec)
+        {
+            if (wholeSec != lastSkillTimerTickSec)
+            {
+                lastSkillTimerTickSec = wholeSec;
+                if (remaining > 0f && remaining <= 5f && Audio.AudioManager.Instance != null)
+                {
+                    Audio.AudioManager.Instance.PlayTimerTick();
+                }
+            }
         }
 
         private void UpdateTacticalBottomBar()
@@ -1113,7 +1147,7 @@ namespace Game.Billiards.Skills
         public static void ShowToast(string msg)
         {
             if (string.IsNullOrEmpty(msg)) return;
-            var hud = FindObjectOfType<GameplayHUD>();
+            var hud = GameplayHUD.Instance != null ? GameplayHUD.Instance : FindObjectOfType<GameplayHUD>();
             if (hud != null && hud.EventToast != null)
             {
                 hud.EventToast.ShowToast(SkillLocalization.Get("hud_slot_header"), msg, SkillUiKit.AmberBright, 2.2f);
@@ -1247,7 +1281,7 @@ namespace Game.Billiards.Skills
                 bannerShockwave.rectTransform.localScale = Vector3.one;
             }
 
-            var hud = FindObjectOfType<GameplayHUD>();
+            var hud = GameplayHUD.Instance != null ? GameplayHUD.Instance : FindObjectOfType<GameplayHUD>();
             if (hud != null && hud.EventToast != null)
             {
                 string whoToast = string.IsNullOrEmpty(playerName)

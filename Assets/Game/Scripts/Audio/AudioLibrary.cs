@@ -72,8 +72,7 @@ namespace Game.Billiards.Audio
 #if UNITY_EDITOR
                 if (foulClip == null || foulClip.name == "sfx_foul" || foulClip.name == "Tieng_Loi_Bi")
                 {
-                    var customFoul = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Tieng_That_Vong.mp3")
-                                  ?? UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Tieng_Loi_Bi.mp3");
+                    var customFoul = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Tieng_That_Vong.mp3");
                     if (customFoul != null) foulClip = customFoul;
                 }
 #endif

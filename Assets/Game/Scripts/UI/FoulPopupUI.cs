@@ -75,6 +75,48 @@ namespace Game.Billiards.UI
             instance.Display(title, scoreSubtitle, LocalizationManager.Get("lose_badge"), true, holdSeconds, PopupSound.RackLose);
         }
 
+        /// <summary>Banner cảnh báo hết giờ lượt đánh không thao tác lần 1 (1/2).</summary>
+        public static void ShowIdleTimeoutWarning(float holdSeconds = 2.6f)
+        {
+            Ensure();
+            instance.Display(
+                "HẾT GIỜ LƯỢT ĐÁNH — CẢNH BÁO AFK (1/2)",
+                "Không thao tác quá giờ thêm 1 lần liên tiếp sẽ bị xử thua toàn trận!",
+                LocalizationManager.Get("foul_badge"),
+                true,
+                holdSeconds,
+                PopupSound.Foul);
+        }
+
+        /// <summary>Banner thông báo xử thua/xử thắng toàn trận do không thao tác để hết giờ 2 lần liên tiếp (2/2).</summary>
+        public static void ShowIdleTimeoutForfeit(bool isLocalLoser, string loserName, float holdSeconds = 3.0f)
+        {
+            Ensure();
+            if (isLocalLoser)
+            {
+                instance.Display(
+                    "XỬ THUA DO QUÁ GIỜ 2 LẦN LIÊN TIẾP (2/2)",
+                    "Bạn không thao tác và để hết giờ 2 lượt liên tiếp — Xử thua toàn trận!",
+                    LocalizationManager.Get("lose_badge"),
+                    true,
+                    holdSeconds,
+                    PopupSound.None);
+            }
+            else
+            {
+                string sub = string.IsNullOrWhiteSpace(loserName)
+                    ? "Đối thủ không thao tác 2 lượt liên tiếp — Bạn được xử thắng toàn trận!"
+                    : $"{loserName} không thao tác 2 lượt liên tiếp — Bạn được xử thắng toàn trận!";
+                instance.Display(
+                    "ĐỐI THỦ QUÁ GIỜ 2 LẦN LIÊN TIẾP (2/2)",
+                    sub,
+                    LocalizationManager.Get("win_badge"),
+                    false,
+                    holdSeconds,
+                    PopupSound.None);
+            }
+        }
+
         private static readonly Color BodyBreak = new Color(0.04f, 0.18f, 0.32f, 0.98f);
         private static readonly Color BreakColor = new Color(0f, 0.88f, 1f, 1f); // Neon Cyan
         private static readonly Color BodyAmber = new Color(0.28f, 0.15f, 0.03f, 0.98f);

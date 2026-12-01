@@ -60,6 +60,9 @@ namespace Game.Billiards.UI
             EnsureVoiceSettingsBuilt();
             LoadSavedSettings();
 
+            LocalizationManager.OnLanguageChanged -= RefreshLocalizedTexts;
+            LocalizationManager.OnLanguageChanged += RefreshLocalizedTexts;
+
             if (closeButton != null) closeButton.onClick.AddListener(Hide);
             if (resumeButton != null) resumeButton.onClick.AddListener(Hide);
 
@@ -233,7 +236,9 @@ namespace Game.Billiards.UI
         {
             ShowConfirmDialog("confirm_surrender_title", "confirm_surrender_msg", () =>
             {
-                var net = FindObjectOfType<Game.Billiards.Network.NetworkMatchManager>();
+                var net = Game.Billiards.Network.NetworkMatchManager.Instance != null
+                    ? Game.Billiards.Network.NetworkMatchManager.Instance
+                    : FindObjectOfType<Game.Billiards.Network.NetworkMatchManager>();
                 if (net != null && net.IsOnlineMatch)
                 {
                     // Online: gửi sự kiện đầu hàng cho đối thủ và ghi điểm đồng bộ trên cả hai máy
@@ -253,7 +258,9 @@ namespace Game.Billiards.UI
         /// <summary>Xác định chỉ số người chơi đang dùng máy này: online = Master/Client, offline = người chơi không phải AI.</summary>
         private int GetLocalPlayerIndex()
         {
-            var net = FindObjectOfType<Game.Billiards.Network.NetworkMatchManager>();
+            var net = Game.Billiards.Network.NetworkMatchManager.Instance != null
+                ? Game.Billiards.Network.NetworkMatchManager.Instance
+                : FindObjectOfType<Game.Billiards.Network.NetworkMatchManager>();
             if (net != null && net.IsOnlineMatch)
             {
                 return net.LocalPlayerIndex;
@@ -326,41 +333,38 @@ namespace Game.Billiards.UI
             if (isVoiceSettingsBuilt || modalRoot == null || sfxVolumeSlider == null) return;
             isVoiceSettingsBuilt = true;
 
+            const float modalHeight = 580f;
             RectTransform modalRt = modalRoot.GetComponent<RectTransform>();
             if (modalRt != null)
             {
-                modalRt.sizeDelta = new Vector2(580f, 660f);
+                modalRt.sizeDelta = new Vector2(580f, modalHeight);
             }
 
             Transform accentTop = modalRoot.transform.Find("AccentTop");
             if (accentTop != null)
             {
                 var atRt = accentTop.GetComponent<RectTransform>();
-                if (atRt != null) atRt.anchoredPosition = new Vector2(0f, (660f - 4f) * 0.5f);
+                if (atRt != null) atRt.anchoredPosition = new Vector2(0f, (modalHeight - 4f) * 0.5f);
             }
 
             Transform titleT = modalRoot.transform.Find("Title");
             if (titleT != null)
             {
-                titleT.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 276f);
+                titleT.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 238f);
             }
 
             Transform lblMasterT = modalRoot.transform.Find("LblMaster");
-            if (lblMasterT != null) lblMasterT.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 232f);
-            if (masterVolumeSlider != null) masterVolumeSlider.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 206f);
+            if (lblMasterT != null) lblMasterT.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 192f);
+            if (masterVolumeSlider != null) masterVolumeSlider.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 166f);
 
+            // Trong trận đấu không phát nhạc nền -> ẩn hoàn toàn nhãn & thanh chỉnh nhạc nền trong bảng Cài đặt trận đấu
             Transform lblMusicT = modalRoot.transform.Find("LblMusic");
-            if (lblMusicT != null) lblMusicT.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 174f);
-            if (musicVolumeSlider != null)
-            {
-                var musicRt = musicVolumeSlider.GetComponent<RectTransform>();
-                musicRt.anchoredPosition = new Vector2(-82f, 148f);
-                musicRt.sizeDelta = new Vector2(296f, 25f);
-            }
+            if (lblMusicT != null) lblMusicT.gameObject.SetActive(false);
+            if (musicVolumeSlider != null) musicVolumeSlider.gameObject.SetActive(false);
 
             Transform lblSfxT = modalRoot.transform.Find("LblSFX");
-            if (lblSfxT != null) lblSfxT.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 116f);
-            if (sfxVolumeSlider != null) sfxVolumeSlider.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 90f);
+            if (lblSfxT != null) lblSfxT.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 134f);
+            if (sfxVolumeSlider != null) sfxVolumeSlider.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 108f);
 
             Font font = lblSfxT != null && lblSfxT.GetComponent<Text>() != null
                 ? lblSfxT.GetComponent<Text>().font
@@ -369,12 +373,9 @@ namespace Game.Billiards.UI
                 ? lblSfxT.GetComponent<Text>().color
                 : new Color(0.68f, 0.78f, 0.90f, 1f);
 
-            // Bộ chọn Nhạc nền 1 / Nhạc nền 2 (< Nhạc nền 1 >) nằm kế bên thanh âm lượng nhạc
-            musicTrackCarousel = MusicTrackCarouselUI.Create(modalRoot.transform, "MusicTrackDropdown", font, new Vector2(154f, 150f), new Vector2(152f, 34f));
-
             // 1. Dòng Âm lượng Mic + Nút Bật/Tắt Mic [M]
-            micVolumeLabel = CreateSettingsLabel("LblMic", LocalizationManager.Get("settings_mic_vol", "ÂM LƯỢNG MIC"), font, lblCol, new Vector2(-66f, 58f), new Vector2(328f, 22f));
-            micVolumeSlider = CloneSettingsSlider("SldMic", new Vector2(-66f, 32f), new Vector2(328f, 25f));
+            micVolumeLabel = CreateSettingsLabel("LblMic", LocalizationManager.Get("settings_mic_vol", "ÂM LƯỢNG MIC"), font, lblCol, new Vector2(-66f, 76f), new Vector2(328f, 22f));
+            micVolumeSlider = CloneSettingsSlider("SldMic", new Vector2(-66f, 50f), new Vector2(328f, 25f));
             micVolumeSlider.onValueChanged.AddListener(val =>
             {
                 Game.Billiards.Network.OnlineVoiceChatManager.Ensure().SetMicVolume(val);
@@ -382,7 +383,7 @@ namespace Game.Billiards.UI
 
             micToggleButton = CreateVoiceToggleButton(
                 "BtnToggleMic",
-                new Vector2(170f, 38f),
+                new Vector2(170f, 56f),
                 new Vector2(120f, 34f),
                 VoiceIconGraphic.IconKind.Microphone,
                 font,
@@ -397,8 +398,8 @@ namespace Game.Billiards.UI
             });
 
             // 2. Dòng Âm lượng Loa + Nút Bật/Tắt Loa [N]
-            speakerVolumeLabel = CreateSettingsLabel("LblSpeaker", LocalizationManager.Get("settings_speaker_vol", "ÂM LƯỢNG LOA"), font, lblCol, new Vector2(-66f, 0f), new Vector2(328f, 22f));
-            speakerVolumeSlider = CloneSettingsSlider("SldSpeaker", new Vector2(-66f, -26f), new Vector2(328f, 25f));
+            speakerVolumeLabel = CreateSettingsLabel("LblSpeaker", LocalizationManager.Get("settings_speaker_vol", "ÂM LƯỢNG LOA"), font, lblCol, new Vector2(-66f, 18f), new Vector2(328f, 22f));
+            speakerVolumeSlider = CloneSettingsSlider("SldSpeaker", new Vector2(-66f, -8f), new Vector2(328f, 25f));
             speakerVolumeSlider.onValueChanged.AddListener(val =>
             {
                 Game.Billiards.Network.OnlineVoiceChatManager.Ensure().SetSpeakerVolume(val);
@@ -406,7 +407,7 @@ namespace Game.Billiards.UI
 
             speakerToggleButton = CreateVoiceToggleButton(
                 "BtnToggleSpeaker",
-                new Vector2(170f, -20f),
+                new Vector2(170f, -2f),
                 new Vector2(120f, 34f),
                 VoiceIconGraphic.IconKind.Speaker,
                 font,
@@ -420,10 +421,10 @@ namespace Game.Billiards.UI
                 RefreshVoiceSettingsVisuals();
             });
 
-            // 3. Căn chỉnh lại 3 nút hành động phía dưới
-            if (resumeButton != null) resumeButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -92f);
-            if (surrenderButton != null) surrenderButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -148f);
-            if (quitMatchButton != null) quitMatchButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -204f);
+            // 3. Căn chỉnh lại 3 nút hành động phía dưới (chất lượng hình ảnh chỉ được chỉnh tại Sảnh chính)
+            if (resumeButton != null) resumeButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -64f);
+            if (surrenderButton != null) surrenderButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -120f);
+            if (quitMatchButton != null) quitMatchButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -176f);
 
             RefreshVoiceSettingsVisuals();
         }

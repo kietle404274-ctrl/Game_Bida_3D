@@ -17,6 +17,8 @@ namespace Game.Billiards.Network
 {
     public class NetworkMatchManager : MonoBehaviourPunCallbacks, IOnEventCallback
     {
+        public static NetworkMatchManager Instance { get; private set; }
+
         [Header("Tick Settings")]
         [Tooltip("Tần số đồng bộ tọa độ bi mỗi giây (tick/s)")]
         [SerializeField] private float networkTickRate = 20f; // 20 updates per second (50ms)
@@ -189,8 +191,14 @@ namespace Game.Billiards.Network
             PhotonNetwork.RaiseEvent(NetworkConstants.EVENT_STATS_SYNC, data, options, SendOptions.SendReliable);
         }
 
+        private void Awake()
+        {
+            Instance = this;
+        }
+
         public override void OnEnable()
         {
+            Instance = this;
             base.OnEnable();
             PhotonNetwork.AddCallbackTarget(this);
         }
@@ -306,6 +314,7 @@ namespace Game.Billiards.Network
 
         private void OnDestroy()
         {
+            if (Instance == this) Instance = null;
             if (inputController != null)
             {
                 inputController.OnShotInitiated -= HandleLocalShotInitiated;
@@ -501,6 +510,9 @@ namespace Game.Billiards.Network
 
         private void HandleTurnChanged(int newPlayerIndex)
         {
+            if (cameraDirector != null) lastSentAimDir = cameraDirector.AimDirection;
+            if (inputController != null) lastSentPower = inputController.CurrentPower01;
+            if (cueController != null) lastSentElev = cueController.UserElevationDeg;
             UpdateInputPermissions();
         }
 
@@ -1047,6 +1059,8 @@ namespace Game.Billiards.Network
                 // Cú khai cuộc / đặt bi sau lỗi khai cuộc phải tính TRƯỚC khi turnSequence tăng (SwitchTurn/IncrementTurnSequence đều ++)
                 { "wasBreak", wasBreakShot },
                 { "headString", headStringOnly },
+                { "timeoutStreak", turnManager != null ? turnManager.LastExpiredTimeoutStreak : 0 },
+                { "afkForfeitWinner", turnManager != null ? turnManager.LastAfkForfeitWinner : -1 },
                 // Thời điểm Master gói gửi (giây mạng Photon) để Client bù trễ cho đồng hồ lượt
                 { "tSent", PhotonNetwork.Time }
             };
@@ -1222,10 +1236,46 @@ namespace Game.Billiards.Network
 
             FoulType foul = (FoulType)Convert.ToInt32(data["foul"]);
             bool rackEnded = (bool)data["rackEnded"];
+            int timeoutStreak = data.ContainsKey("timeoutStreak") ? Convert.ToInt32(data["timeoutStreak"]) : 0;
+            int afkForfeitWinner = data.ContainsKey("afkForfeitWinner") ? Convert.ToInt32(data["afkForfeitWinner"]) : -1;
+
+            if (turnManager != null)
+            {
+                turnManager.SetClientTurnOutcome(foul, timeoutStreak, afkForfeitWinner);
+            }
+
+            if (foul == FoulType.ShotClockExpired && ballInHandController != null)
+            {
+                ballInHandController.SetBreakPlacementVisuals(false);
+                if (ballInHandController.IsActive)
+                {
+                    ballInHandController.CancelBallInHand();
+                }
+            }
+
+            if (afkForfeitWinner == 0 || afkForfeitWinner == 1)
+            {
+                int loserIdx = 1 - afkForfeitWinner;
+                bool isLocalLoser = (loserIdx == localPlayerIndex);
+                string loserName = GetPlayerDisplayName(loserIdx);
+                FoulPopupUI.ShowIdleTimeoutForfeit(isLocalLoser, loserName);
+                matchStateManager.RecordMatchWon(afkForfeitWinner);
+                var hudForfeit = GameplayHUD.Instance != null ? GameplayHUD.Instance : FindObjectOfType<GameplayHUD>();
+                if (hudForfeit != null) hudForfeit.RefreshAllUI();
+                UpdateInputPermissions();
+                return;
+            }
 
             if (foul != FoulType.None && !rackEnded)
             {
-                FoulPopupUI.Show(foul);
+                if (foul == FoulType.ShotClockExpired && timeoutStreak == 1)
+                {
+                    FoulPopupUI.ShowIdleTimeoutWarning();
+                }
+                else
+                {
+                    FoulPopupUI.Show(foul);
+                }
             }
             else
             {
@@ -1264,15 +1314,21 @@ namespace Game.Billiards.Network
                     movementMonitor.ResetToResting();
                 }
 
-                matchStateManager.SetPhase(targetPhase);
-                state.phase = targetPhase;
-
                 if (turnManager != null)
                 {
                     turnManager.RaiseTurnChanged(state.currentPlayerIndex);
+                }
+
+                matchStateManager.SetPhase(targetPhase);
+                state.phase = targetPhase;
+
+                if (turnManager != null && TurnManager.IsTimedTurnPhase(targetPhase) && !Skills.SkillMatchController.IsGameplayInputLocked)
+                {
+                    // Luôn khởi động mới đồng hồ lượt trên Client (kể cả khi phase trước đó đã là BallInHand/Aiming nên SetPhase không phát lại sự kiện)
+                    turnManager.StartShotTimer();
 
                     // Bù độ trễ mạng cho đồng hồ lượt: Client bắt đầu đếm muộn hơn Master ~1 lần trễ gói
-                    if (targetPhase == MatchPhase.Aiming && data.ContainsKey("tSent") && data["tSent"] is double tSent)
+                    if (data.ContainsKey("tSent") && data["tSent"] is double tSent)
                     {
                         float elapsed = (float)(PhotonNetwork.Time - tSent);
                         if (elapsed > 0f && elapsed < 3f) turnManager.CompensateShotTimer(elapsed);
@@ -1309,7 +1365,7 @@ namespace Game.Billiards.Network
             }
 
             // Cập nhật HUD trên Client (nhóm bi, ô bi còn lại, điểm, đèn lượt) vì sự kiện OnShotEvaluated chỉ chạy trên Master
-            var hud = FindObjectOfType<GameplayHUD>();
+            var hud = GameplayHUD.Instance != null ? GameplayHUD.Instance : FindObjectOfType<GameplayHUD>();
             if (hud != null) hud.RefreshAllUI();
 
             UpdateInputPermissions();
@@ -1493,7 +1549,11 @@ namespace Game.Billiards.Network
                 if (validPhase && clientsTurn && notDuplicate)
                 {
                     masterShotAcceptedAt = Time.time;
-                    if (turnManager != null) turnManager.StopShotTimer();
+                    if (turnManager != null)
+                    {
+                        turnManager.NotifyPlayerInputActivity(matchStateManager.CurrentPlayerIndex);
+                        turnManager.StopShotTimer();
+                    }
 
                     // Nếu là cú phá bi và Client đã dịch chuyển bi cái trong vùng Bếp (Kitchen), đồng bộ vị trí bi cái trước khi đánh
                     if (isBreakTurn && hasCuePos && ballInHandController != null)
@@ -1650,6 +1710,10 @@ namespace Game.Billiards.Network
             if (!IsPhaseAllowingRemoteAim()) return; // gói unreliable đến muộn sau khi đã bắn/kết thúc ván
             if (rawData is float[] data && data.Length >= 4)
             {
+                if (turnManager != null && matchStateManager != null)
+                {
+                    turnManager.NotifyPlayerInputActivity(matchStateManager.CurrentPlayerIndex);
+                }
                 Vector3 aimDir = new Vector3(data[0], 0f, data[1]);
                 float power = data[2];
                 float elevation = data[3];
@@ -1689,6 +1753,10 @@ namespace Game.Billiards.Network
             if (!IsPhaseAllowingRemoteAim()) return;
             if (rawData is float[] coords && coords.Length >= 3)
             {
+                if (turnManager != null && matchStateManager != null)
+                {
+                    turnManager.NotifyPlayerInputActivity(matchStateManager.CurrentPlayerIndex);
+                }
                 Vector3 pos = new Vector3(coords[0], coords[1], coords[2]);
                 if (ballManager != null && ballManager.CueBall != null)
                 {
@@ -1715,6 +1783,10 @@ namespace Game.Billiards.Network
             if (IsMaster && IsMyTurn) return;
             if (rawData is float[] coords && coords.Length >= 3)
             {
+                if (turnManager != null && matchStateManager != null)
+                {
+                    turnManager.NotifyPlayerInputActivity(matchStateManager.CurrentPlayerIndex);
+                }
                 Vector3 pos = new Vector3(coords[0], coords[1], coords[2]);
 
                 // Master thẩm định vị trí Client đặt bi: phải trong mặt bàn và (nếu lỗi khai cuộc hoặc lượt phá bi) sau vạch đầu bàn.
@@ -1839,6 +1911,10 @@ namespace Game.Billiards.Network
         {
             if (rawData is int[] callData && callData.Length >= 3)
             {
+                if (!IsMyTurn && turnManager != null && matchStateManager != null)
+                {
+                    turnManager.NotifyPlayerInputActivity(matchStateManager.CurrentPlayerIndex);
+                }
                 int ballNum = callData[0];
                 int pocketId = callData[1];
                 bool isSafety = callData[2] == 1;

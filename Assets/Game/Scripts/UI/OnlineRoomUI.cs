@@ -176,16 +176,29 @@ namespace Game.Billiards.UI
 
         public void OpenOnlinePanel()
         {
+            if (!NetworkManager.HasInternet)
+            {
+                if (onlineRootPanel != null) onlineRootPanel.SetActive(false);
+                if (PhotonNetwork.NetworkClientState != ClientState.Disconnected)
+                {
+                    PhotonNetwork.Disconnect();
+                }
+                OnConnectionBlocked?.Invoke(NetworkAlertReason.NoInternet);
+                return;
+            }
+
             if (onlineRootPanel != null) onlineRootPanel.SetActive(true);
             ShowLobbySubPanel();
 
             RefreshProfileName();
             string name = PlayerProfile.Name;
 
+            wasConnectedDuringSession = NetworkManager.Instance != null && NetworkManager.Instance.IsConnected;
+
             BuildConnectOverlay();
             connectWaitTime = 0f;
             connectRetryTimer = 0f;
-            if (connectCancelButton != null) connectCancelButton.SetActive(false);
+            if (connectCancelButton != null) connectCancelButton.SetActive(true);
             if (connectOverlay != null && NetworkManager.Instance != null && !NetworkManager.Instance.IsConnected)
             {
                 connectOverlay.SetActive(true);
@@ -243,12 +256,49 @@ namespace Game.Billiards.UI
 
         // ---- Màn hình chờ kết nối Photon (chặn mọi thao tác cho đến khi kết nối xong) ----
 
+        public event Action<NetworkAlertReason> OnConnectionBlocked;
+
+        private const float ConnectTimeoutSeconds = 8f;
         private GameObject connectOverlay;
         private Text connectOverlayText;
         private Image[] connectDots;
         private GameObject connectCancelButton;
         private float connectWaitTime;
         private float connectRetryTimer;
+        private bool wasConnectedDuringSession;
+        private bool isClosingForAlert;
+
+        private void CancelConnectingAndClose()
+        {
+            if (connectOverlay != null) connectOverlay.SetActive(false);
+            CloseOnlinePanel();
+            if (PhotonNetwork.NetworkClientState != ClientState.Disconnected &&
+                (NetworkManager.Instance == null || !NetworkManager.Instance.IsConnected))
+            {
+                PhotonNetwork.Disconnect();
+            }
+        }
+
+        private void TriggerConnectionBlocked(NetworkAlertReason reason)
+        {
+            if (isClosingForAlert || onlineRootPanel == null || !onlineRootPanel.activeInHierarchy) return;
+            isClosingForAlert = true;
+            try
+            {
+                if (connectOverlay != null) connectOverlay.SetActive(false);
+                if (mismatchPopupRoot != null) mismatchPopupRoot.SetActive(false);
+                CloseOnlinePanel();
+                if (PhotonNetwork.NetworkClientState != ClientState.Disconnected)
+                {
+                    PhotonNetwork.Disconnect();
+                }
+                OnConnectionBlocked?.Invoke(reason);
+            }
+            finally
+            {
+                isClosingForAlert = false;
+            }
+        }
 
         private void BuildConnectOverlay()
         {
@@ -298,7 +348,7 @@ namespace Game.Billiards.UI
             connectOverlayText.color = Color.white;
             connectOverlayText.raycastTarget = false;
 
-            // Nút hủy chỉ hiện sau một lúc để tránh bị kẹt khi mất mạng
+            // Nút hủy luôn hiện ngay để người chơi có thể thoát tức thì nếu không muốn chờ hoặc mất mạng
             connectCancelButton = new GameObject("BtnCancelConnect", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             connectCancelButton.transform.SetParent(connectOverlay.transform, false);
             RectTransform cr = connectCancelButton.GetComponent<RectTransform>();
@@ -306,7 +356,7 @@ namespace Game.Billiards.UI
             cr.anchoredPosition = new Vector2(0f, -120f);
             cr.sizeDelta = new Vector2(200f, 40f);
             connectCancelButton.GetComponent<Image>().color = new Color(0.20f, 0.28f, 0.40f, 0.95f);
-            connectCancelButton.GetComponent<Button>().onClick.AddListener(() => { connectOverlay.SetActive(false); CloseOnlinePanel(); });
+            connectCancelButton.GetComponent<Button>().onClick.AddListener(CancelConnectingAndClose);
             GameObject cl = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
             cl.transform.SetParent(connectCancelButton.transform, false);
             RectTransform clr = cl.GetComponent<RectTransform>();
@@ -315,7 +365,7 @@ namespace Game.Billiards.UI
             clt.font = font; clt.fontSize = 16; clt.fontStyle = FontStyle.Bold;
             clt.alignment = TextAnchor.MiddleCenter; clt.color = Color.white; clt.raycastTarget = false;
             clt.text = LocalizationManager.Get("online_btn_back");
-            connectCancelButton.SetActive(false);
+            connectCancelButton.SetActive(true);
 
             connectOverlay.SetActive(false);
         }
@@ -331,7 +381,16 @@ namespace Game.Billiards.UI
                 }
             }
 
-            if (connectOverlay == null || onlineRootPanel == null || !onlineRootPanel.activeInHierarchy) return;
+            if (onlineRootPanel == null || !onlineRootPanel.activeInHierarchy) return;
+
+            // Nếu thiết bị rớt mạng đột ngột khi đang ở Sảnh Online hoặc Phòng Chờ -> thoát về Menu và báo ngay
+            if (!NetworkManager.HasInternet)
+            {
+                TriggerConnectionBlocked(wasConnectedDuringSession ? NetworkAlertReason.LostInLobby : NetworkAlertReason.NoInternet);
+                return;
+            }
+
+            if (connectOverlay == null) return;
 
             ClientState state = PhotonNetwork.NetworkClientState;
             bool isTransitioningToRoom = state == ClientState.Joining
@@ -342,6 +401,10 @@ namespace Game.Billiards.UI
             bool connected = NetworkManager.Instance == null || NetworkManager.Instance.IsConnected || isTransitioningToRoom;
             if (connected)
             {
+                if (NetworkManager.Instance != null && NetworkManager.Instance.IsConnected)
+                {
+                    wasConnectedDuringSession = true;
+                }
                 if (connectOverlay.activeSelf) { connectOverlay.SetActive(false); UpdateConnectionStatusUI(); }
                 connectWaitTime = 0f;
                 connectRetryTimer = 0f;
@@ -354,10 +417,22 @@ namespace Game.Billiards.UI
                 connectOverlay.transform.SetAsLastSibling();
             }
 
+            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            {
+                CancelConnectingAndClose();
+                return;
+            }
+
             connectWaitTime += Time.unscaledDeltaTime;
             connectRetryTimer += Time.unscaledDeltaTime;
 
-            // Tự kết nối lại nếu đã bị ngắt
+            if (connectWaitTime >= ConnectTimeoutSeconds)
+            {
+                TriggerConnectionBlocked(wasConnectedDuringSession ? NetworkAlertReason.LostInLobby : NetworkAlertReason.ServerUnreachable);
+                return;
+            }
+
+            // Tự kết nối lại nếu đã bị ngắt tạm thời trong thời gian chờ
             if (connectRetryTimer > 3f && PhotonNetwork.NetworkClientState == ClientState.Disconnected)
             {
                 connectRetryTimer = 0f;
@@ -376,7 +451,7 @@ namespace Game.Billiards.UI
                 connectDots[i].color = c;
             }
 
-            if (connectCancelButton != null && !connectCancelButton.activeSelf && connectWaitTime > 12f) connectCancelButton.SetActive(true);
+            if (connectCancelButton != null && !connectCancelButton.activeSelf) connectCancelButton.SetActive(true);
         }
 
         private void OnConnectClicked()
@@ -719,8 +794,31 @@ namespace Game.Billiards.UI
 
         private void HandleDisconnectedFromServer(DisconnectCause cause)
         {
-            ShowLobbySubPanel();
-            UpdateConnectionStatusUI();
+            if (onlineRootPanel == null || !onlineRootPanel.activeInHierarchy || isClosingForAlert)
+            {
+                UpdateConnectionStatusUI();
+                return;
+            }
+
+            if (cause == DisconnectCause.None ||
+                cause == DisconnectCause.DisconnectByClientLogic ||
+                cause == DisconnectCause.ApplicationQuit)
+            {
+                ShowLobbySubPanel();
+                UpdateConnectionStatusUI();
+                return;
+            }
+
+            if (cause == DisconnectCause.MaxCcuReached)
+            {
+                TriggerConnectionBlocked(NetworkAlertReason.ServerFull);
+                return;
+            }
+
+            NetworkAlertReason reason = !NetworkManager.HasInternet
+                ? (wasConnectedDuringSession ? NetworkAlertReason.LostInLobby : NetworkAlertReason.NoInternet)
+                : (wasConnectedDuringSession ? NetworkAlertReason.LostInLobby : NetworkAlertReason.ServerUnreachable);
+            TriggerConnectionBlocked(reason);
         }
 
         private void HandleRemotePlayerChanged(Player p)

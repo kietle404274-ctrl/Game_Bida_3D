@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -26,7 +26,7 @@ namespace Game.Billiards.Core
 
         public static event Action OnLanguageChanged;
 
-        private static GameLanguage currentLanguage = GameLanguage.Vietnamese;
+        private static GameLanguage currentLanguage = GameLanguage.English;
 
         public static readonly string[] LanguageNames = new string[]
         {
@@ -61,7 +61,16 @@ namespace Game.Billiards.Core
             { "music_track_1", new[] { "Nhạc nền 1", "BGM Track 1", "Musique 1", "Música 1", "BGM 1", "배경음악 1", "背景音乐 1" } },
             { "music_track_2", new[] { "Nhạc nền 2", "BGM Track 2", "Musique 2", "Música 2", "BGM 2", "배경음악 2", "背景音乐 2" } },
             { "settings_sfx", new[] { "HIỆU ỨNG ÂM THANH", "SOUND EFFECTS", "EFFETS SONORES", "EFECTOS DE SONIDO", "SE音量", "효과음", "音效音量" } },
+            { "settings_graphics", new[] { "CHẤT LƯỢNG HÌNH ẢNH", "IMAGE QUALITY", "QUALITÉ D'IMAGE", "CALIDAD DE IMAGEN", "画質", "화질", "画面质量" } },
+            { "quality_low", new[] { "Thấp", "Low", "Basse", "Baja", "低", "낮음", "低" } },
+            { "quality_medium", new[] { "Trung bình", "Medium", "Moyenne", "Media", "中", "보통", "中" } },
+            { "quality_high", new[] { "Cao", "High", "Élevée", "Alta", "高", "높음", "高" } },
+            { "settings_display_mode", new[] { "CHẾ ĐỘ HIỂN THỊ", "DISPLAY MODE", "MODE D'AFFICHAGE", "MODO DE PANTALLA", "表示モード", "화면 모드", "显示模式" } },
+            { "display_fullscreen", new[] { "Toàn màn hình", "Fullscreen", "Plein écran", "Pantalla completa", "フルスクリーン", "전체 화면", "全屏" } },
+            { "display_windowed", new[] { "Cửa sổ", "Windowed", "Fenêtré", "Ventana", "ウィンドウ", "창 모드", "窗口" } },
+            { "settings_resolution", new[] { "ĐỘ PHÂN GIẢI", "RESOLUTION", "RÉSOLUTION", "RESOLUCIÓN", "解像度", "해상도", "分辨率" } },
             { "settings_language", new[] { "NGÔN NGỮ (LANGUAGE)", "LANGUAGE (NGÔN NGỮ)", "LANGUE (LANGUAGE)", "IDIOMA (LANGUAGE)", "言語 (LANGUAGE)", "언어 (LANGUAGE)", "语言 (LANGUAGE)" } },
+            { "settings_credits_btn", new[] { "BẢN QUYỀN", "CREDITS", "CRÉDITS", "CRÉDITOS", "クレジット", "크레딧", "版权信息" } },
             { "settings_close", new[] { "ĐÓNG", "CLOSE", "FERMER", "CERRAR", "閉じる", "닫기", "关闭" } },
 
             // ===== LOBBY: DIFFICULTY / PRE-MATCH =====
@@ -83,7 +92,7 @@ namespace Game.Billiards.Core
             { "btn_no", new[] { "KHÔNG", "NO", "NON", "NO", "いいえ", "아니오", "取消" } },
 
             // ===== LOBBY: RULES =====
-            { "rules_title", new[] { "LUẬT THI ĐẤU WPA 8-BALL", "WPA 8-BALL RULES", "RÈGLES DU 8-BALL", "REGLAS WPA 8-BALL", "WPA公式8ボール規則", "WPA 8볼 공식 규정", "WPA 8球官方规则" } },
+            { "rules_title", new[] { "LUẬT THI ĐẤU BIDA 8 BI QUỐC TẾ", "INTERNATIONAL 8-BALL RULES", "RÈGLES DU 8-BALL INTERNATIONAL", "REGLAS DE BOLA 8 INTERNACIONAL", "国際8ボール規則", "국제 8볼 규정", "国际8球规则" } },
             { "rules_tab_overview", new[] { "TỔNG QUAN", "OVERVIEW", "GÉNÉRAL", "GENERAL", "概要", "개요", "概述" } },
             { "rules_tab_break", new[] { "KHAI CUỘC", "BREAK SHOT", "CASSE", "SAQUE", "ブレイク", "브레이크", "开球" } },
             { "rules_tab_fouls", new[] { "PHẠM QUY", "FOULS", "FAUTES", "FALTAS", "ファウル", "파울", "犯规" } },
@@ -123,9 +132,9 @@ namespace Game.Billiards.Core
             { "hud_return_lobby", new[] { "VỀ SẢNH CHỜ", "RETURN TO LOBBY", "RETOUR AU MENU", "VOLVER AL MENÚ", "ロビーに戻る", "로비로 이동", "返回大厅" } },
 
             // ===== GAMEPLAY: MATCH START BANNER =====
-            { "match_start_title", new[] { "THI ĐẤU WPA 8-BALL", "WPA 8-BALL MATCH", "MATCH WPA 8-BALL", "PARTIDA WPA 8-BALL", "WPA 8ボール対戦", "WPA 8볼 매치", "WPA 8球国际赛事" } },
+            { "match_start_title", new[] { "ĐẤU TRƯỜNG BIDA 8 BI", "8-BALL POOL ARENA", "ARÈNE 8-BALL", "ARENA DE BOLA 8", "8ボール・アリーナ対戦", "8볼 아레나 매치", "8球竞技场对决" } },
             { "match_start_format", new[] { "THỂ THỨC: RACE TO {0} (CHẠM {0})", "FORMAT: RACE TO {0}", "FORMAT : PREMIER À {0}", "FORMATO: AL PRIMERO DE {0}", "形式: {0}ラック先取", "방식: {0}점 선승", "赛制：抢 {0} 局" } },
-            { "match_start_rules", new[] { "LUẬT THI ĐẤU: WPA 8-BALL QUỐC TẾ", "RULES: WPA 8-BALL INTERNATIONAL", "RÈGLES : WPA 8-BALL INTERNATIONAL", "REGLAS: WPA 8-BALL OFICIALES", "規則: WPA国際公式8ボール", "규칙: WPA 국제 공식 8볼", "规则：WPA国际8球官方规则" } },
+            { "match_start_rules", new[] { "LUẬT THI ĐẤU: BIDA 8 BI CHUẨN QUỐC TẾ", "RULES: INTERNATIONAL 8-BALL STANDARD", "RÈGLES : 8-BALL STANDARD INTERNATIONAL", "REGLAS: ESTÁNDAR INTERNACIONAL BOLA 8", "規則: 国際標準8ボールルール", "규칙: 국제 표준 8볼 룰", "规则：国际标准8球规则" } },
             { "match_start_breaker", new[] { "QUYỀN KHAI CUỘC: <b>{0}</b>", "BREAK SHOT: <b>{0}</b>", "CASSE INITIALE : <b>{0}</b>", "SAQUE INICIAL: <b>{0}</b>", "ブレイク権: <b>{0}</b>", "선공 브레이크: <b>{0}</b>", "开球选手：<b>{0}</b>" } },
             { "match_start_btn", new[] { "BẮT ĐẦU!", "START!", "C'EST PARTI !", "¡EMPEZAR!", "スタート！", "시작!", "开始！" } },
 
@@ -237,13 +246,13 @@ namespace Game.Billiards.Core
 
             // ===== RULES MODAL: CONTENT =====
             { "rules_tab_1_desc", new[] {
-                "• Bi cái được đặt sau lằn ngang phía trên (Head String).\n• Cú đánh khai cuộc hợp lệ phải đưa ít nhất một bi mục tiêu vào lỗ HOẶC có tối thiểu 4 bi mục tiêu chạm vào băng.\n• Nếu không đạt một trong hai điều kiện trên: phạm lỗi Khai Cuộc Không Hợp Lệ (Illegal Break).\n• Rơi bi cái (Scratch) khi khai cuộc: đối thủ nhận quyền Ball-in-Hand phía sau lằn ngang.\n• Theo luật WPA: Dù có bi vào lỗ khi khai cuộc thì bàn vẫn luôn ở trạng thái MỞ (Open Table).",
-                "• The cue ball is placed behind the head string.\n• A legal break must either pocket a ball OR drive at least 4 numbered balls to rails.\n• Failing either requirement results in an Illegal Break foul.\n• Scratch on break: opponent receives ball-in-hand behind the head string.\n• Per WPA rules: The table remains OPEN after the break even if balls were pocketed.",
-                "• La blanche est placée derrière la ligne de tête.\n• Une casse légale doit empocher une bille OU envoyer au moins 4 billes à la bande.\n• Si ces conditions ne sont pas remplies : Faute de casse illégale.\n• Poche de la blanche : l'adversaire obtient bille en main derrière la ligne.\n• Selon les règles WPA : La table reste OUVERTE après la casse.",
-                "• La blanca se coloca detrás de la línea de cabecera.\n• Un saque legal debe embocar una bola O llevar al menos 4 bolas a las bandas.\n• El incumplimiento constituye Falta de Saque Ilegal.\n• Blanca embocada: el rival recibe bola en mano tras la línea.\n• Reglas WPA: La mesa permanece ABIERTA tras el saque.",
-                "• 手玉はヘッドストリング（開始線）の後ろに配置します。\n• 有効なブレイクには、いずれかの的球のポケットイン、または4個以上の的球のクッション到達が必要です。\n• 条件を満たさない場合は無効ブレイクファウルとなります。\n• ブレイクスクラッチ時は、相手にヘッドストリング後方からのフリーボールが与えられます。\n• WPA公式規則では、ブレイクで球が入ってもテーブルはオープン状態を維持します。",
-                "• 큐볼은 헤드 스트링 뒤에 배치합니다.\n• 합법적인 브레이크는 최소 1개의 공을 넣거나 4개 이상의 공이 쿠션에 닿아야 합니다.\n• 위 조건을 만족하지 못하면 무효 브레이크 파울이 됩니다.\n• 브레이크 스크래치 시 상대는 헤드 스트링 뒤 프리볼을 얻습니다.\n• WPA 규정에 따라 브레이크 시 공이 들어가도 테이블은 항상 오픈 상태입니다.",
-                "• 母球置于开球线后。\n• 合法开球必须进球或至少4颗目标球碰库。\n• 未满足上述条件属于无效开球犯规。\n• 开球母球落袋，对手获得开球线后手中球。\n• 根据WPA国际规则，开球即便进球，台面仍然保持开放。"
+                "• Bi cái được đặt sau lằn ngang phía trên (Head String).\n• Cú đánh khai cuộc hợp lệ phải đưa ít nhất một bi mục tiêu vào lỗ HOẶC có tối thiểu 4 bi mục tiêu chạm vào băng.\n• Nếu không đạt một trong hai điều kiện trên: phạm lỗi Khai Cuộc Không Hợp Lệ (Illegal Break).\n• Rơi bi cái (Scratch) khi khai cuộc: đối thủ nhận quyền Ball-in-Hand phía sau lằn ngang.\n• Theo luật quốc tế: Dù có bi vào lỗ khi khai cuộc thì bàn vẫn luôn ở trạng thái MỞ (Open Table).",
+                "• The cue ball is placed behind the head string.\n• A legal break must either pocket a ball OR drive at least 4 numbered balls to rails.\n• Failing either requirement results in an Illegal Break foul.\n• Scratch on break: opponent receives ball-in-hand behind the head string.\n• Per international rules: The table remains OPEN after the break even if balls were pocketed.",
+                "• La blanche est placée derrière la ligne de tête.\n• Une casse légale doit empocher une bille OU envoyer au moins 4 billes à la bande.\n• Si ces conditions ne sont pas remplies : Faute de casse illégale.\n• Poche de la blanche : l'adversaire obtient bille en main derrière la ligne.\n• Selon les règles internationales : La table reste OUVERTE après la casse.",
+                "• La blanca se coloca detrás de la línea de cabecera.\n• Un saque legal debe embocar una bola O llevar al menos 4 bolas a las bandas.\n• El incumplimiento constituye Falta de Saque Ilegal.\n• Blanca embocada: el rival recibe bola en mano tras la línea.\n• Reglas internacionales: La mesa permanece ABIERTA tras el saque.",
+                "• 手玉はヘッドストリング（開始線）の後ろに配置します。\n• 有効なブレイクには、いずれかの的球のポケットイン、または4個以上の的球のクッション到達が必要です。\n• 条件を満たさない場合は無効ブレイクファウルとなります。\n• ブレイクスクラッチ時は、相手にヘッドストリング後方からのフリーボールが与えられます。\n• 国際標準規則では、ブレイクで球が入ってもテーブルはオープン状態を維持します。",
+                "• 큐볼은 헤드 스트링 뒤에 배치합니다.\n• 합법적인 브레이크는 최소 1개의 공을 넣거나 4개 이상의 공이 쿠션에 닿아야 합니다.\n• 위 조건을 만족하지 못하면 무효 브레이크 파울이 됩니다.\n• 브레이크 스크래치 시 상대는 헤드 스트링 뒤 프리볼을 얻습니다.\n• 국제 표준 규정에 따라 브레이크 시 공이 들어가도 테이블은 항상 오픈 상태입니다.",
+                "• 母球置于开球线后。\n• 合法开球必须进球或至少4颗目标球碰库。\n• 未满足上述条件属于无效开球犯规。\n• 开球母球落袋，对手获得开球线后手中球。\n• 根据国际标准规则，开球即便进球，台面仍然保持开放。"
             } },
             { "rules_tab_2_desc", new[] {
                 "• Khi bàn còn MỞ (Open Table), người chơi có quyền chạm bất kỳ bi nào (trơn 1-7 hoặc sọc 9-15, ngoại trừ bi 8 đen) đầu tiên.\n• Nhóm bi được xác định bởi quả bi trơn/sọc đầu tiên vào lỗ (bất kỳ lỗ nào) sau khai cuộc, không cần gọi bi hay gọi lỗ.\n• Cơ thủ đưa bi trơn hợp lệ vào lỗ sẽ được gán nhóm Bi Trơn (Solids 1-7); đối thủ sẽ nhận nhóm Bi Sọc (Stripes 9-15).",
@@ -417,7 +426,7 @@ namespace Game.Billiards.Core
             { "online_id_invalid", new[] { "Vui lòng nhập ID phòng hợp lệ!", "Please enter a valid Room ID!", "Veuillez saisir un ID valide !", "¡Por favor introduce una ID válida!", "有効なルームIDを入力してください！", "올바른 방 ID를 입력하세요!", "请输入有效的房间ID！" } },
             { "online_searching_room", new[] { "Đang tìm phòng {0}...", "Finding room {0}...", "Recherche du salon {0}...", "Buscando sala {0}...", "ルーム {0} を検索中...", "방 {0} 찾는 중...", "正在查找房间 {0}..." } },
             { "online_room_title", new[] { "PHÒNG: <color=#f1c40f>{0}</color>", "ROOM: <color=#f1c40f>{0}</color>", "SALON : <color=#f1c40f>{0}</color>", "SALA: <color=#f1c40f>{0}</color>", "ルーム: <color=#f1c40f>{0}</color>", "룸: <color=#f1c40f>{0}</color>", "房间：<color=#f1c40f>{0}</color>" } },
-            { "online_settings_info", new[] { "Luật WPA 8-Ball | Chạm {0} | {1}", "WPA 8-Ball | Race to {0} | {1}", "WPA 8-Ball | Premier à {0} | {1}", "WPA 8-Ball | Al {0} | {1}", "WPA 8ボール | {0}先取 | {1}", "WPA 8볼 | {0}선승 | {1}", "WPA 8球 | 抢 {0} | {1}" } },
+            { "online_settings_info", new[] { "Luật 8 Bi Quốc Tế | Chạm {0} | {1}", "Intl 8-Ball | Race to {0} | {1}", "8-Ball Intl | Premier à {0} | {1}", "Bola 8 Intl | Al {0} | {1}", "国際8ボール | {0}先取 | {1}", "국제 8볼 | {0}선승 | {1}", "国际8球 | 抢 {0} | {1}" } },
             { "online_host_name", new[] { "[Chủ phòng] {0}", "[Host] {0}", "[Hôte] {0}", "[Anfitrión] {0}", "[ホスト] {0}", "[방장] {0}", "[房主] {0}" } },
             { "online_guest_name", new[] { "[Khách] {0}", "[Guest] {0}", "[Invité] {0}", "[Invitado] {0}", "[ゲスト] {0}", "[게스트] {0}", "[客席] {0}" } },
             { "online_cancel_ready", new[] { "HỦY SẴN SÀNG", "CANCEL READY", "ANNULER", "CANCELAR", "準備解除", "준비 취소", "取消准备" } },
@@ -496,7 +505,294 @@ namespace Game.Billiards.Core
             { "net_opp_left_tag", new[] { "● THÔNG BÁO TRẬN ĐẤU", "● MATCH NOTICE", "● AVIS DE MATCH", "● AVISO DE PARTIDA", "● マッチ通知", "● 매치 알림", "● 比赛通知" } },
             { "net_opp_left_short", new[] { "ĐỐI THỦ ĐÃ THOÁT TRẬN", "OPPONENT LEFT THE MATCH", "L'ADVERSAIRE A QUITTÉ", "EL OPONENTE ABANDONÓ", "相手が退出しました", "상대방이 퇴장했습니다", "对手已退出比赛" } },
             { "net_you_win_match_short", new[] { "BẠN THẮNG TRẬN NÀY", "YOU WIN THIS MATCH", "VOUS GAGNEZ CE MATCH", "GANAS ESTA PARTIDA", "あなたの勝利です", "이 경기에서 승리했습니다", "您赢得了本场比赛" } },
-            { "net_left_countdown_sub", new[] { "Mở bảng thống kê sau {0}s...", "Opening match stats in {0}s...", "Statistiques dans {0}s...", "Estadísticas en {0}s...", "{0}秒後に統計画面へ...", "{0}초 후 통계 화면 이동...", "{0}秒后打开统计面板..." } }
+            { "net_left_countdown_sub", new[] { "Mở bảng thống kê sau {0}s...", "Opening match stats in {0}s...", "Statistiques dans {0}s...", "Estadísticas en {0}s...", "{0}秒後に統計画面へ...", "{0}초 후 통계 화면 이동...", "{0}秒后打开统计面板..." } },
+
+            // ===== NO-INTERNET GUARD & SERVER ALERT MODAL =====
+            { "net_offline_title", new[] {
+                "KHÔNG CÓ KẾT NỐI MẠNG!",
+                "NO INTERNET CONNECTION!",
+                "AUCUNE CONNEXION INTERNET !",
+                "¡SIN CONEXIÓN A INTERNET!",
+                "インターネット未接続！",
+                "인터넷 연결 없음!",
+                "无网络连接！"
+            } },
+            { "net_offline_body", new[] {
+                "Không phát hiện kết nối Internet trên thiết bị của bạn.\nChế độ [{0}] yêu cầu mạng trực tuyến để tạo và ghép phòng.",
+                "No active Internet connection was detected on your device.\n[{0}] mode requires an online connection for matchmaking.",
+                "Aucune connexion Internet active n'a été détectée.\nLe mode [{0}] nécessite Internet pour rejoindre un salon.",
+                "No se detectó una conexión activa a Internet en tu equipo.\nEl modo [{0}] requiere conexión en línea para emparejar.",
+                "デバイスがインターネットに接続されていません。\n「{0}」モードをプレイするにはオンライン接続が必要です。",
+                "기기에 활성화된 인터넷 연결이 감지되지 않았습니다.\n[{0}] 모드는 온라인 매칭을 위해 네트워크 연결이 필요합니다.",
+                "未检测到您设备上的互联网连接。\n【{0}】模式需要联网才能创建或加入房间。"
+            } },
+            { "net_offline_hint", new[] {
+                "Vui lòng kiểm tra Wi-Fi / dây mạng, hoặc chọn [CHƠI VỚI AI] để đấu ngoại tuyến!",
+                "Please check your Wi-Fi / Ethernet, or select [PLAY VS AI] to play offline!",
+                "Vérifiez votre Wi-Fi / câble, ou choisissez [JOUER VS IA] hors ligne !",
+                "¡Revisa tu Wi-Fi / cable de red, o elige [JUGAR VS IA] para jugar sin conexión!",
+                "Wi-Fi・LANケーブルをご確認いただくか、「AI対戦」でオフラインプレイをお楽しみください！",
+                "Wi-Fi / 랜선을 확인하거나 [AI 대전]을 선택해 오프라인으로 플레이하세요!",
+                "请检查 Wi-Fi / 网线连接，或选择【人机对战】畅玩离线模式！"
+            } },
+            { "net_server_unreachable_title", new[] {
+                "KHÔNG THỂ KẾT NỐI MÁY CHỦ!",
+                "CANNOT REACH GAME SERVER!",
+                "SERVEUR INJOIGNABLE !",
+                "¡NO SE PUEDE CONECTAR AL SERVIDOR!",
+                "サーバーに接続できません！",
+                "게임 서버에 연결할 수 없습니다!",
+                "无法连接游戏服务器！"
+            } },
+            { "net_server_unreachable_body", new[] {
+                "Đường truyền Internet không ổn định hoặc máy chủ ghép phòng không phản hồi.\nChế độ [{0}] hiện tạm thời chưa thể truy cập.",
+                "Your network signal is unstable or the matchmaking server did not respond.\n[{0}] mode is currently unreachable.",
+                "Votre connexion est instable ou le serveur ne répond pas.\nLe mode [{0}] est temporairement inaccessible.",
+                "Tu conexión a Internet es inestable o el servidor no responde.\nEl modo [{0}] no está disponible en este momento.",
+                "通信が不安定か、マッチングサーバーからの応答がありません。\n現在「{0}」モードにアクセスできません。",
+                "네트워크 신호가 불안정하거나 매칭 서버가 응답하지 않습니다.\n현재 [{0}] 모드에 접속할 수 없습니다.",
+                "当前网络不稳定或匹配服务器未响应，\n暂时无法进入【{0}】模式。"
+            } },
+            { "net_lost_lobby_title", new[] {
+                "MẤT KẾT NỐI INTERNET!",
+                "INTERNET CONNECTION LOST!",
+                "CONNEXION INTERNET PERDUE !",
+                "¡CONEXIÓN A INTERNET PERDIDA!",
+                "インターネット接続が切れました！",
+                "인터넷 연결이 끊어졌습니다!",
+                "网络连接已断开！"
+            } },
+            { "net_lost_lobby_body", new[] {
+                "Kết nối mạng đã bị ngắt khi đang ở sảnh [{0}].\nHệ thống đã tự động đưa bạn trở về Menu chính an toàn.",
+                "Network connection dropped while in the [{0}] lobby.\nYou have been safely returned to the Main Menu.",
+                "La connexion a été interrompue dans le salon [{0}].\nRetour automatique au menu principal.",
+                "La conexión de red se interrumpió en la sala de [{0}].\nHas regresado al menú principal de forma segura.",
+                "「{0}」ロビー滞在中にネットワークが切断されました。\nメインメニューへ安全に戻りました。",
+                "[{0}] 대기실 이용 중 네트워크 연결이 끊어졌습니다.\n메인 메뉴로 안전하게 이동했습니다.",
+                "在【{0}】大厅期间网络连接中断，\n系统已安全将您带回主菜单。"
+            } },
+            { "net_server_full_title", new[] {
+                "MÁY CHỦ TRỰC TUYẾN ĐANG ĐẦY!",
+                "ONLINE SERVER IS FULL!",
+                "SERVEUR EN LIGNE COMPLET !",
+                "¡SERVIDOR EN LÍNEA LLENO!",
+                "オンラインサーバーが満員です！",
+                "온라인 서버가 가득 찼습니다!",
+                "在线服务器人数已满！"
+            } },
+            { "net_server_full_body", new[] {
+                "Tất cả các bàn đấu trực tuyến hiện đang kín chỗ do lượng cơ thủ tham gia cùng lúc đông.\nChế độ [{0}] tạm thời chưa còn vị trí trống ngay lúc này.",
+                "All online tables are currently at full capacity due to high concurrent traffic.\n[{0}] mode has no open slots right now.",
+                "Toutes les tables en ligne sont actuellement complètes en raison d'une forte affluence.\nAucune place disponible pour [{0}] pour l'instant.",
+                "Todas las mesas en línea están llenas en este momento por alta concurrencia.\nEl modo [{0}] no tiene cupos libres ahora mismo.",
+                "現在同時接続プレイヤーが上限に達しており、全オンライン卓が満席です。\nただいま「{0}」モードに空き枠がありません。",
+                "현재 동시 접속 인원이 가득 차 모든 온라인 테이블이 만석입니다.\n잠시 [{0}] 모드에 빈자리가 없습니다.",
+                "当前同时在线选手已达上限，所有在线球台均已满员。\n【{0}】模式暂时没有空余席位。"
+            } },
+            { "net_server_full_hint", new[] {
+                "Vui lòng bấm [THỬ LẠI] sau ít phút, hoặc chọn [CHƠI VỚI AI] trong lúc chờ bàn trống!",
+                "Please click [RETRY] in a moment, or enjoy [PLAY VS AI] while waiting for a slot!",
+                "Cliquez sur [RÉESSAYER] dans un instant, ou jouez en mode [JOUER VS IA] en attendant !",
+                "¡Pulsa [REINTENTAR] en unos minutos, o disfruta de [JUGAR VS IA] mientras esperas!",
+                "少し待ってから「再試行」を押すか、空きが出るまで「AI対戦」をお楽しみください！",
+                "잠시 후 [다시 시도]를 누르거나, 기다리는 동안 [AI 대전]을 즐겨보세요!",
+                "请稍候片刻再点击【重试连接】，或在等待空位期间畅玩【人机对战】！"
+            } },
+            { "net_btn_retry", new[] {
+                "THỬ LẠI",
+                "RETRY",
+                "RÉESSAYER",
+                "REINTENTAR",
+                "再試行",
+                "다시 시도",
+                "重试连接"
+            } },
+            { "net_btn_close", new[] {
+                "QUAY LẠI [ESC]",
+                "BACK [ESC]",
+                "RETOUR [ÉCHAP]",
+                "VOLVER [ESC]",
+                "戻る [ESC]",
+                "돌아가기 [ESC]",
+                "返回菜单 [ESC]"
+            } },
+
+            // ===== CREDITS & LICENSES MODAL =====
+            { "credits_title", new[] {
+                "THÔNG TIN & BẢN QUYỀN",
+                "CREDITS & LICENSES",
+                "CRÉDITS & LICENCES",
+                "CRÉDITOS Y LICENCIAS",
+                "クレジット＆ライセンス",
+                "크레딧 및 라이선스",
+                "制作名单与版权声明"
+            } },
+            { "credits_body", new[] {
+                "<color=#22d3ee><b>🎱 CƠ THỦ ĐẠI CHIẾN 3D (CUE CLASH 3D) — v1.0.0</b></color>\n\n• <b>Phát triển & Thiết kế trò chơi:</b> CueClashStudio\n• <b>Công nghệ nền tảng:</b> Unity Engine (HDRP)  •  Photon Engine (PUN 2)\n• <b>Môi trường & Bàn Bida 3D:</b> AK Studio Art — <i>The Billiards Room</i>\n  <color=#94a3b8><i>(Bản quyền thương mại theo Standard Unity Asset Store EULA)</i></color>\n• <b>Âm nhạc & Hiệu ứng âm thanh:</b> Pixabay Music & Sound Effects\n  <color=#94a3b8><i>(Giấy phép Pixabay Content License & Tổng hợp âm thanh Tuyệt Kỹ thời gian thực)</i></color>\n\n<color=#fbbf24>© 2026 CueClashStudio. All rights reserved.</color>",
+                "<color=#22d3ee><b>🎱 CUE CLASH 3D (CƠ THỦ ĐẠI CHIẾN) — v1.0.0</b></color>\n\n• <b>Game Design & Development:</b> CueClashStudio\n• <b>Core Technology:</b> Unity Engine (HDRP)  •  Photon Engine (PUN 2)\n• <b>3D Environment & Billiards Assets:</b> AK Studio Art — <i>The Billiards Room</i>\n  <color=#94a3b8><i>(Commercial License under Standard Unity Asset Store EULA)</i></color>\n• <b>Music & Sound Effects:</b> Pixabay Music & Sound Effects\n  <color=#94a3b8><i>(Pixabay Content License & Custom Real-Time Procedural Skill Audio)</i></color>\n\n<color=#fbbf24>© 2026 CueClashStudio. All rights reserved.</color>",
+                "<color=#22d3ee><b>🎱 CUE CLASH 3D — v1.0.0</b></color>\n\n• <b>Conception & Développement :</b> CueClashStudio\n• <b>Technologie :</b> Unity Engine (HDRP)  •  Photon Engine (PUN 2)\n• <b>Environnement & Billard 3D :</b> AK Studio Art — <i>The Billiards Room</i>\n  <color=#94a3b8><i>(Licence commerciale Standard Unity Asset Store EULA)</i></color>\n• <b>Musique & Effets Sonores :</b> Pixabay Music & Sound Effects\n  <color=#94a3b8><i>(Pixabay Content License & Synthèse Audio Procédurale)</i></color>\n\n<color=#fbbf24>© 2026 CueClashStudio. Tous droits réservés.</color>",
+                "<color=#22d3ee><b>🎱 CUE CLASH 3D — v1.0.0</b></color>\n\n• <b>Diseño y Desarrollo:</b> CueClashStudio\n• <b>Tecnología Base:</b> Unity Engine (HDRP)  •  Photon Engine (PUN 2)\n• <b>Entorno y Mesa 3D:</b> AK Studio Art — <i>The Billiards Room</i>\n  <color=#94a3b8><i>(Licencia comercial bajo Standard Unity Asset Store EULA)</i></color>\n• <b>Música y Efectos de Sonido:</b> Pixabay Music & Sound Effects\n  <color=#94a3b8><i>(Pixabay Content License y Síntesis de Audio Procedural)</i></color>\n\n<color=#fbbf24>© 2026 CueClashStudio. Todos los derechos reservados.</color>",
+                "<color=#22d3ee><b>🎱 CUE CLASH 3D — v1.0.0</b></color>\n\n• <b>企画・開発:</b> CueClashStudio\n• <b>基盤技術:</b> Unity Engine (HDRP)  •  Photon Engine (PUN 2)\n• <b>3D環境＆ビリヤード台:</b> AK Studio Art — <i>The Billiards Room</i>\n  <color=#94a3b8><i>(Standard Unity Asset Store EULA 商用ライセンス取得済)</i></color>\n• <b>BGM＆効果音:</b> Pixabay Music & Sound Effects\n  <color=#94a3b8><i>(Pixabay Content License ＆ リアルタイム・プロシージャル音響合成)</i></color>\n\n<color=#fbbf24>© 2026 CueClashStudio. All rights reserved.</color>",
+                "<color=#22d3ee><b>🎱 CUE CLASH 3D — v1.0.0</b></color>\n\n• <b>기획 및 개발:</b> CueClashStudio\n• <b>기반 기술:</b> Unity Engine (HDRP)  •  Photon Engine (PUN 2)\n• <b>3D 환경 및 당구대 에셋:</b> AK Studio Art — <i>The Billiards Room</i>\n  <color=#94a3b8><i>(Standard Unity Asset Store EULA 상업용 라이선스)</i></color>\n• <b>배경음악 및 효과음:</b> Pixabay Music & Sound Effects\n  <color=#94a3b8><i>(Pixabay Content License 및 실시간 절차적 스킬 사운드 합성)</i></color>\n\n<color=#fbbf24>© 2026 CueClashStudio. All rights reserved.</color>",
+                "<color=#22d3ee><b>🎱 台球争霸 3D (CUE CLASH 3D) — v1.0.0</b></color>\n\n• <b>游戏设计与开发：</b> CueClashStudio\n• <b>核心引擎技术：</b> Unity Engine (HDRP)  •  Photon Engine (PUN 2)\n• <b>3D 场馆与球台资产：</b> AK Studio Art — <i>The Billiards Room</i>\n  <color=#94a3b8><i>（基于 Standard Unity Asset Store EULA 正版商业授权）</i></color>\n• <b>音乐与音效：</b> Pixabay Music & Sound Effects\n  <color=#94a3b8><i>（基于 Pixabay Content License 授权及实时程序化绝技音效合成）</i></color>\n\n<color=#fbbf24>© 2026 CueClashStudio. 保留所有权利。</color>"
+            } },
+
+            // ===== AGE RATING 12+ =====
+            { "age_12_headline", new[] {
+                "DÀNH CHO NGƯỜI CHƠI TỪ 12 TUỔI TRỞ LÊN",
+                "SUITABLE FOR AGES 12+ (ONLINE INTERACTIONS)",
+                "POUR LES JOUEURS DE 12 ANS ET PLUS",
+                "APTO PARA MAYORES DE 12 AÑOS",
+                "12歳以上対象（オンライン交流あり）",
+                "12세 이상 이용가 (온라인 채팅 포함)",
+                "适合12岁及以上玩家（含在线互动）"
+            } },
+            { "age_12_subline", new[] {
+                "Chơi quá 180 phút một ngày sẽ ảnh hưởng xấu đến sức khỏe",
+                "Includes online multiplayer & voice chat • Take regular breaks",
+                "Multijoueur & chat vocal en ligne • Faites des pauses régulières",
+                "Multijugador y chat de voz en línea • Toma descansos regulares",
+                "オンライン対戦・ボイスチャット対応 • 適度な休憩をとりましょう",
+                "온라인 대전 및 음성 채팅 포함 • 과도한 게임 이용에 주의하세요",
+                "含在线对战与语音聊天 • 合理安排时间，注意休息"
+            } },
+
+            // ===== AUTHOR CERTIFICATE MODAL (EASTER EGG) =====
+            { "cert_title", new[] {
+                "GIẤY CHỨNG NHẬN TÁC QUYỀN CHÍNH CHỦ",
+                "OFFICIAL AUTHORSHIP CERTIFICATE",
+                "CERTIFICAT OFFICIEL D'AUTEUR",
+                "CERTIFICADO OFICIAL DE AUTORÍA",
+                "公式著作権・制作者証明書",
+                "공식 저작권 및 개발자 인증서",
+                "官方版权与作者认证证书"
+            } },
+            { "cert_lbl_project", new[] { "Dự án:", "Project:", "Projet :", "Proyecto:", "プロジェクト:", "프로젝트:", "项目名称：" } },
+            { "cert_lbl_author", new[] { "Tác giả chính chủ:", "Original Author:", "Auteur officiel :", "Autor original:", "制作者:", "원작자:", "原创作者：" } },
+            { "cert_lbl_student_id", new[] { "Mã số sinh viên:", "Student ID:", "N° Étudiant :", "ID Estudiante:", "学籍番号:", "학번:", "学号：" } },
+            { "cert_lbl_university", new[] { "Đơn vị đào tạo:", "University:", "Université :", "Universidad:", "所属大学:", "소속 대학:", "所属院校：" } },
+            { "cert_lbl_version", new[] { "Phiên bản & Studio:", "Version & Studio:", "Version & Studio :", "Versión y Estudio:", "バージョン:", "버전 및 스튜디오:", "版本与工作室：" } },
+            { "cert_status_valid", new[] {
+                "TRẠNG THÁI TOÀN VẸN:  HỢP LỆ CHÍNH CHỦ (100% NGUYÊN BẢN)",
+                "INTEGRITY STATUS:  VERIFIED AUTHENTIC (100% ORIGINAL)",
+                "INTÉGRITÉ :  AUTHENTIQUE VÉRIFIÉ (100% ORIGINAL)",
+                "INTEGRIDAD:  AUTÉNTICO VERIFICADO (100% ORIGINAL)",
+                "整合性ステータス:  正規版認証済み（改ざんなし）",
+                "무결성 상태:  정품 인증 완료 (100% 원본)",
+                "完整性状态：正版校验通过（100% 原版）"
+            } },
+            { "cert_status_tampered", new[] {
+                "TRẠNG THÁI TOÀN VẸN:  PHÁT HIỆN CAN THIỆP ({0})",
+                "INTEGRITY STATUS:  TAMPERING DETECTED ({0})",
+                "INTÉGRITÉ :  ALTÉRATION DÉTECTÉE ({0})",
+                "INTEGRIDAD:  ALTERACIÓN DETECTADA ({0})",
+                "整合性ステータス:  改ざんを検出 ({0})",
+                "무결성 상태:  위변조 감지됨 ({0})",
+                "完整性状态：检测到篡改 ({0})"
+            } },
+            { "cert_btn_close", new[] { "ĐÓNG  (ESC)", "CLOSE  (ESC)", "FERMER  (ESC)", "CERRAR  (ESC)", "閉じる  (ESC)", "닫기  (ESC)", "关闭  (ESC)" } },
+
+            // ===== ABOUT & SUPPORT / DONATE MODAL =====
+            { "donate_btn_lobby", new[] { "ỦNG HỘ TÁC GIẢ", "DONATE", "FAIRE UN DON", "DONAR", "開発者を応援", "개발자 후원", "赞助开发者" } },
+            { "donate_modal_title", new[] {
+                "ỦNG HỘ TÁC GIẢ PHÁT TRIỂN GAME",
+                "DONATE & SUPPORT THE DEVELOPER",
+                "FAIRE UN DON AU DÉVELOPPEUR",
+                "DONAR Y APOYAR AL DESARROLLADOR",
+                "開発者を応援・支援する",
+                "개발자 후원하기",
+                "赞助支持开发者"
+            } },
+            { "donate_author_line", new[] {
+                "Tác giả: <color=#FFD966><b>Lê Vũ Kiệt</b></color>  •  Cơ Thủ Đại Chiến 3D",
+                "Developer: <color=#FFD966><b>Le Vu Kiet</b></color>  •  Cue Clash 3D",
+                "Développeur : <color=#FFD966><b>Le Vu Kiet</b></color>  •  Cue Clash 3D",
+                "Desarrollador: <color=#FFD966><b>Le Vu Kiet</b></color>  •  Cue Clash 3D",
+                "開発者: <color=#FFD966><b>Le Vu Kiet</b></color>  •  Cue Clash 3D",
+                "개발자: <color=#FFD966><b>Le Vu Kiet</b></color>  •  Cue Clash 3D",
+                "开发者：<color=#FFD966><b>Le Vu Kiet</b></color>  •  台球争霸 3D"
+            } },
+            { "donate_thanks_desc", new[] {
+                "Game hoàn toàn miễn phí! Mọi đóng góp đều giúp duy trì máy chủ Online & phát triển tính năng mới.",
+                "This game is 100% free! Any voluntary support helps keep Online servers running & fund new updates.",
+                "Ce jeu est 100% gratuit ! Tout soutien aide à maintenir les serveurs en ligne et créer des mises à jour.",
+                "¡Este juego es 100% gratis! Cualquier apoyo ayuda a mantener los servidores Online y nuevas mejoras.",
+                "本作は完全無料です！ご支援はオンラインサーバー維持と新機能開発に役立てられます。",
+                "이 게임은 100% 무료입니다! 소중한 후원은 온라인 서버 유지 및 신규 업데이트에 사용됩니다.",
+                "本游戏完全免费！您的每一份支持都将用于维护在线服务器与开发新玩法。"
+            } },
+            { "donate_vcb_title", new[] {
+                "VIETCOMBANK (VIETQR)",
+                "VIETCOMBANK (VIETNAM QR)",
+                "VIETCOMBANK (QR VIETNAM)",
+                "VIETCOMBANK (QR VIETNAM)",
+                "VIETCOMBANK (ベトナムQR)",
+                "VIETCOMBANK (베트남 QR)",
+                "VIETCOMBANK (越南银行码)"
+            } },
+            { "donate_vcb_branch", new[] {
+                "Vietcombank — CN Thủ Thiêm",
+                "Vietcombank — Thu Thiem Branch",
+                "Vietcombank — Agence Thu Thiem",
+                "Vietcombank — Sucursal Thu Thiem",
+                "Vietcombank — Thu Thiem 支店",
+                "Vietcombank — 투티엠 지점",
+                "Vietcombank — 守添分行"
+            } },
+            { "donate_copy_stk", new[] {
+                "SAO CHÉP SỐ TÀI KHOẢN",
+                "COPY ACCOUNT NUMBER",
+                "COPIER LE NUMÉRO",
+                "COPIAR N.º DE CUENTA",
+                "口座番号をコピー",
+                "계좌번호 복사",
+                "复制银行账号"
+            } },
+            { "donate_paypal_title", new[] {
+                "PAYPAL (QUỐC TẾ)",
+                "PAYPAL (INTERNATIONAL)",
+                "PAYPAL (INTERNATIONAL)",
+                "PAYPAL (INTERNACIONAL)",
+                "PAYPAL（海外・国際対応）",
+                "PAYPAL (해외 후원)",
+                "PAYPAL（国际支持）"
+            } },
+            { "donate_paypal_hint", new[] {
+                "Ủng hộ trực tiếp qua Email PayPal:",
+                "Send support directly via PayPal Email:",
+                "Envoyez un don via l'e-mail PayPal :",
+                "Envía apoyo directo por correo de PayPal:",
+                "PayPalメール宛てに直接応援を送る:",
+                "PayPal 이메일로 직접 후원하기:",
+                "通过 PayPal 邮箱直接赞助："
+            } },
+            { "donate_copy_email", new[] {
+                "SAO CHÉP EMAIL PAYPAL",
+                "COPY PAYPAL EMAIL",
+                "COPIER L'E-MAIL PAYPAL",
+                "COPIAR CORREO PAYPAL",
+                "PAYPALメールをコピー",
+                "PAYPAL 이메일 복사",
+                "复制 PAYPAL 邮箱"
+            } },
+            { "donate_open_paypal", new[] {
+                "MỞ TRANG CHUYỂN TIỀN PAYPAL",
+                "OPEN PAYPAL SEND PAGE",
+                "OUVRIR PAYPAL EN LIGNE",
+                "ABRIR PÁGINA DE PAYPAL",
+                "PAYPAL送金ページを開く",
+                "PAYPAL 송금 페이지 열기",
+                "打开 PAYPAL 转账页面"
+            } },
+            { "donate_copied", new[] {
+                "✓ ĐÃ SAO CHÉP!",
+                "✓ COPIED!",
+                "✓ COPIÉ !",
+                "✓ ¡COPIADO!",
+                "✓ コピーしました！",
+                "✓ 복사 완료!",
+                "✓ 已复制！"
+            } }
         };
 
         static LocalizationManager()
@@ -513,7 +809,7 @@ namespace Game.Billiards.Core
                 return;
             }
 
-            string savedCode = PlayerPrefs.GetString(PrefsKey, "vi");
+            string savedCode = PlayerPrefs.GetString(PrefsKey, "en");
             currentLanguage = CodeToLanguage(savedCode);
         }
 
@@ -578,13 +874,14 @@ namespace Game.Billiards.Core
         {
             switch (code?.ToLowerInvariant())
             {
+                case "vi": return GameLanguage.Vietnamese;
                 case "en": return GameLanguage.English;
                 case "fr": return GameLanguage.French;
                 case "es": return GameLanguage.Spanish;
                 case "ja": return GameLanguage.Japanese;
                 case "ko": return GameLanguage.Korean;
                 case "zh": return GameLanguage.Chinese;
-                default: return GameLanguage.Vietnamese;
+                default: return GameLanguage.English;
             }
         }
 

@@ -17,16 +17,62 @@ namespace Game.Billiards.Match
         [SerializeField] private BallManager ballManager;
         [SerializeField] private BallInHandController ballInHandController;
 
+        private Camera.CameraDirector cachedCameraDirector;
         private ShotCommand lastExecutedCommand;
         public ShotResult LastShotResult { get; private set; }
 
         private float remainingShotTime = 0f;
         private float totalShotTime = 0f;
         private bool isTimerRunning = false;
+        private MatchPhase lastHandledPhase = MatchPhase.Initializing;
+
+        public static bool IsTimedTurnPhase(MatchPhase phase)
+        {
+            return phase == MatchPhase.Aiming
+                || phase == MatchPhase.BallInHand
+                || phase == MatchPhase.BreakSetup;
+        }
+
+        // Theo dõi số lần hết giờ đếm ngược trận đấu liên tiếp mà KHÔNG thao tác gì cả của từng cơ thủ (0 và 1)
+        private readonly int[] consecutiveIdleTimeouts = new int[2];
+        private bool hasActedInCurrentTurn = false;
 
         public float RemainingShotTime => remainingShotTime;
         public float TotalShotTime => totalShotTime;
         public bool IsTimerRunning => isTimerRunning;
+        public int LastExpiredTimeoutStreak { get; private set; } = 0;
+        public int LastAfkForfeitWinner { get; private set; } = -1;
+
+        public int GetConsecutiveIdleTimeouts(int playerIndex) =>
+            (playerIndex >= 0 && playerIndex < 2) ? consecutiveIdleTimeouts[playerIndex] : 0;
+
+        public void ResetAllIdleTimeouts()
+        {
+            consecutiveIdleTimeouts[0] = 0;
+            consecutiveIdleTimeouts[1] = 0;
+            hasActedInCurrentTurn = false;
+            LastExpiredTimeoutStreak = 0;
+            LastAfkForfeitWinner = -1;
+        }
+
+        /// <summary>
+        /// Ghi nhận cơ thủ đang giữ lượt đã thực hiện thao tác điều khiển hợp lệ trong lượt hiện tại
+        /// (xoay góc ngắm, chỉnh lực, di chuyển/chốt đặt bi cái, chọn tâm bi/góc nâng/lỗ chỉ định, dùng Tuyệt Kỹ, hoặc bắn bi).
+        /// </summary>
+        public void NotifyPlayerInputActivity(int playerIndex)
+        {
+            if (stateManager == null || stateManager.State == null) return;
+            if (playerIndex != stateManager.CurrentPlayerIndex) return;
+            var phase = stateManager.CurrentPhase;
+            if (phase != MatchPhase.Aiming && phase != MatchPhase.BallInHand && phase != MatchPhase.BreakSetup)
+                return;
+
+            hasActedInCurrentTurn = true;
+            if (playerIndex >= 0 && playerIndex < 2)
+            {
+                consecutiveIdleTimeouts[playerIndex] = 0;
+            }
+        }
 
         public event Action<ShotResult> OnShotEvaluated;
         public event Action<int> OnTurnChanged;
@@ -49,6 +95,14 @@ namespace Game.Billiards.Match
             ballInHandController = bihCtrl;
 
             SubscribeEvents();
+            if (stateManager != null)
+            {
+                lastHandledPhase = stateManager.CurrentPhase;
+                if (IsTimedTurnPhase(stateManager.CurrentPhase))
+                {
+                    StartShotTimer();
+                }
+            }
         }
 
         public void SetNetworkMatchManager(Network.NetworkMatchManager netMgr)
@@ -58,7 +112,18 @@ namespace Game.Billiards.Match
 
         public void RaiseTurnChanged(int newPlayerIndex)
         {
+            hasActedInCurrentTurn = false;
             OnTurnChanged?.Invoke(newPlayerIndex);
+        }
+
+        /// <summary>
+        /// Đồng bộ kết quả lỗi / hết giờ từ gói EVENT_TURN_RESULT của Master sang Client trước khi phát OnTurnChanged.
+        /// </summary>
+        public void SetClientTurnOutcome(FoulType foul, int timeoutStreak, int afkForfeitWinner)
+        {
+            LastShotResult = new ShotResult { foul = foul };
+            LastExpiredTimeoutStreak = timeoutStreak;
+            LastAfkForfeitWinner = afkForfeitWinner;
         }
 
         private void SubscribeEvents()
@@ -67,6 +132,9 @@ namespace Game.Billiards.Match
             {
                 stateManager.OnPhaseChanged -= HandlePhaseChanged;
                 stateManager.OnPhaseChanged += HandlePhaseChanged;
+
+                stateManager.OnRackStarted -= HandleRackStarted;
+                stateManager.OnRackStarted += HandleRackStarted;
 
                 stateManager.OnRackEnded -= HandleRackOrMatchEnded;
                 stateManager.OnRackEnded += HandleRackOrMatchEnded;
@@ -93,13 +161,22 @@ namespace Game.Billiards.Match
             }
         }
 
+        private bool isQuitting;
+
+        private void OnApplicationQuit()
+        {
+            isQuitting = true;
+        }
+
         private void OnDestroy()
         {
+            if (isQuitting) return;
             try
             {
                 if (stateManager != null)
                 {
                     stateManager.OnPhaseChanged -= HandlePhaseChanged;
+                    stateManager.OnRackStarted -= HandleRackStarted;
                     stateManager.OnRackEnded -= HandleRackOrMatchEnded;
                     stateManager.OnMatchWon -= HandleMatchWonCleanup;
                 }
@@ -116,6 +193,29 @@ namespace Game.Billiards.Match
             catch
             {
                 // Bỏ qua ngoại lệ nếu đối tượng tham chiếu đã bị hủy khi unload scene
+            }
+        }
+
+        private void HandleRackStarted()
+        {
+            hasActedInCurrentTurn = false;
+            LastExpiredTimeoutStreak = 0;
+            LastAfkForfeitWinner = -1;
+            if (stateManager != null && stateManager.State != null &&
+                stateManager.State.rackNumber <= 1 &&
+                stateManager.State.playerARackWins == 0 &&
+                stateManager.State.playerBRackWins == 0)
+            {
+                ResetAllIdleTimeouts();
+            }
+
+            if (stateManager != null)
+            {
+                lastHandledPhase = stateManager.CurrentPhase;
+                if (IsTimedTurnPhase(stateManager.CurrentPhase))
+                {
+                    StartShotTimer();
+                }
             }
         }
 
@@ -142,8 +242,12 @@ namespace Game.Billiards.Match
 
         private void Update()
         {
-            if (isTimerRunning && stateManager != null && stateManager.CurrentPhase == MatchPhase.Aiming)
+            if (isTimerRunning && stateManager != null && IsTimedTurnPhase(stateManager.CurrentPhase))
             {
+                // Không trừ thời gian đồng hồ trận đấu khi đang chạy Đua Bi (Lag), Rút Bài hoặc Pha Đặt Tuyệt Kỹ (6s/15s)
+                if (LagForBreakController.IsRunning || Skills.SkillMatchController.IsGameplayInputLocked)
+                    return;
+
                 remainingShotTime -= Time.deltaTime;
                 OnShotTimerTick?.Invoke(Mathf.Max(0f, remainingShotTime), totalShotTime);
 
@@ -156,19 +260,30 @@ namespace Game.Billiards.Match
 
         private void HandlePhaseChanged(MatchPhase phase)
         {
-            if (phase == MatchPhase.Aiming || phase == MatchPhase.BallInHand || phase == MatchPhase.BreakSetup)
+            bool isSameTurnPlacementConfirm =
+                (lastHandledPhase == MatchPhase.BreakSetup || lastHandledPhase == MatchPhase.BallInHand) &&
+                phase == MatchPhase.Aiming &&
+                isTimerRunning &&
+                remainingShotTime > 0f;
+            lastHandledPhase = phase;
+
+            if (IsTimedTurnPhase(phase))
             {
                 EightBallPocketPredictor.ClearPrediction();
-                var camDir = FindObjectOfType<Camera.CameraDirector>();
-                if (camDir != null)
+                if (cachedCameraDirector == null) cachedCameraDirector = FindObjectOfType<Camera.CameraDirector>();
+                if (cachedCameraDirector != null)
                 {
-                    camDir.ClearPocketCameraLock();
+                    cachedCameraDirector.ClearPocketCameraLock();
                 }
-            }
 
-            if (phase == MatchPhase.Aiming)
-            {
-                StartShotTimer();
+                if (isSameTurnPlacementConfirm)
+                {
+                    OnShotTimerTick?.Invoke(Mathf.Max(0f, remainingShotTime), totalShotTime);
+                }
+                else
+                {
+                    StartShotTimer();
+                }
             }
             else
             {
@@ -178,7 +293,7 @@ namespace Game.Billiards.Match
 
         public void StartShotTimer()
         {
-            if (stateManager == null) return;
+            if (stateManager == null || stateManager.State == null) return;
 
             int timerSec = (int)stateManager.State.settings.shotTimer;
             if (timerSec > 0)
@@ -193,6 +308,33 @@ namespace Game.Billiards.Match
                 isTimerRunning = false;
                 remainingShotTime = 0f;
                 totalShotTime = 0f;
+            }
+        }
+
+        /// <summary>
+        /// Khôi phục đồng hồ lượt đang tạm dừng (ví dụ sau khi hủy/hoàn tất đặt kỹ năng trong lượt)
+        /// hoặc khởi động mới hoàn toàn (sau khi hết pha bày bẫy 6s cuối lượt).
+        /// </summary>
+        public void ResumeOrStartShotTimer(bool resetToFull = false)
+        {
+            if (stateManager == null || stateManager.State == null) return;
+            if (!IsTimedTurnPhase(stateManager.CurrentPhase)) return;
+
+            int timerSec = (int)stateManager.State.settings.shotTimer;
+            if (timerSec <= 0)
+            {
+                StopShotTimer();
+                return;
+            }
+
+            if (resetToFull || totalShotTime <= 0f || remainingShotTime <= 0.05f)
+            {
+                StartShotTimer();
+            }
+            else
+            {
+                isTimerRunning = true;
+                OnShotTimerTick?.Invoke(Mathf.Max(0f, remainingShotTime), totalShotTime);
             }
         }
 
@@ -223,9 +365,35 @@ namespace Game.Billiards.Match
             }
 
             StopShotTimer();
-            Debug.LogWarning("[TurnManager] Hết giờ đánh (Shot Clock Expired)! Chuyển lượt và đối thủ nhận Ball-in-Hand.");
 
-            OnShotClockExpired?.Invoke();
+            // Nếu hết giờ ngay trong lúc đang đặt bi cái (Ball-in-Hand hoặc đặt bi vùng Bếp), hủy chế độ đặt bi để khôi phục vật lý bi cái trên bàn
+            if (ballInHandController != null)
+            {
+                ballInHandController.SetBreakPlacementVisuals(false);
+                if (ballInHandController.IsActive)
+                {
+                    ballInHandController.CancelBallInHand();
+                }
+            }
+
+            int expiredPlayer = stateManager != null ? stateManager.CurrentPlayerIndex : 0;
+            LastAfkForfeitWinner = -1;
+
+            if (!hasActedInCurrentTurn && expiredPlayer >= 0 && expiredPlayer < 2)
+            {
+                consecutiveIdleTimeouts[expiredPlayer]++;
+                LastExpiredTimeoutStreak = consecutiveIdleTimeouts[expiredPlayer];
+            }
+            else
+            {
+                if (expiredPlayer >= 0 && expiredPlayer < 2)
+                {
+                    consecutiveIdleTimeouts[expiredPlayer] = 0;
+                }
+                LastExpiredTimeoutStreak = 0;
+            }
+
+            hasActedInCurrentTurn = false;
 
             ShotResult timeoutResult = new ShotResult
             {
@@ -233,11 +401,41 @@ namespace Game.Billiards.Match
             };
             LastShotResult = timeoutResult;
             LastShotWasBreak = (stateManager.State.turnSequence == 0);
+
+            // Nếu không thao tác gì cả mà để bộ đếm ngược của trận đấu hết giờ 2 lần liên tiếp -> xử thua toàn trận ngay lập tức!
+            if (LastExpiredTimeoutStreak >= 2)
+            {
+                int winnerIndex = (expiredPlayer == 0) ? 1 : 0;
+                LastAfkForfeitWinner = winnerIndex;
+                Debug.LogWarning($"[TurnManager] Player {expiredPlayer} không thao tác và để hết giờ 2 lần liên tiếp (2/2)! Xử thua toàn trận ngay lập tức -> Player {winnerIndex} thắng!");
+
+                OnShotClockExpired?.Invoke();
+                OnShotEvaluated?.Invoke(timeoutResult);
+
+                stateManager.RecordMatchWon(winnerIndex);
+
+                if (networkMatchManager != null && networkMatchManager.IsOnlineMatch && networkMatchManager.IsMaster)
+                {
+                    networkMatchManager.BroadcastTurnOutcome(timeoutResult);
+                }
+                return;
+            }
+
+            Debug.LogWarning($"[TurnManager] Hết giờ đánh (Shot Clock Expired, IdleStreak={LastExpiredTimeoutStreak}/2)! Chuyển lượt và đối thủ nhận Ball-in-Hand.");
+
+            OnShotClockExpired?.Invoke();
             OnShotEvaluated?.Invoke(timeoutResult);
 
             stateManager.State.SwitchTurn();
             OnTurnChanged?.Invoke(stateManager.CurrentPlayerIndex);
             stateManager.SetPhase(MatchPhase.BallInHand);
+            lastHandledPhase = MatchPhase.BallInHand;
+
+            // Đảm bảo đồng hồ lượt mới luôn khởi chạy ngay cả khi lượt trước cũng đang ở BallInHand (SetPhase không phát lại OnPhaseChanged)
+            if (!Skills.SkillMatchController.IsGameplayInputLocked)
+            {
+                StartShotTimer();
+            }
 
             if (ballInHandController != null)
             {
@@ -253,6 +451,10 @@ namespace Game.Billiards.Match
 
         private void HandleShotExecuted(ShotCommand command)
         {
+            if (stateManager != null)
+            {
+                NotifyPlayerInputActivity(stateManager.CurrentPlayerIndex);
+            }
             StopShotTimer();
             lastExecutedCommand = command;
 
@@ -330,10 +532,16 @@ namespace Game.Billiards.Match
             {
                 Debug.Log($"[TurnManager] Phát hiện lỗi: {result.foul}! Đổi lượt và cấp Ball-in-Hand cho đối thủ.");
 
+                hasActedInCurrentTurn = false;
                 stateManager.State.SwitchTurn();
                 OnTurnChanged?.Invoke(stateManager.CurrentPlayerIndex);
 
                 stateManager.SetPhase(MatchPhase.BallInHand);
+                lastHandledPhase = MatchPhase.BallInHand;
+                if (!Skills.SkillMatchController.IsGameplayInputLocked)
+                {
+                    StartShotTimer();
+                }
 
                 if (ballInHandController != null)
                 {
@@ -348,16 +556,28 @@ namespace Game.Billiards.Match
             {
                 // Gọi trúng bi và vào đúng lỗ (hoặc cú khai cuộc ăn bi hợp lệ) -> Giữ lượt, đánh tiếp
                 Debug.Log("[TurnManager] Cú đánh thành công! Người chơi tiếp tục lượt.");
+                hasActedInCurrentTurn = false;
                 stateManager.State.IncrementTurnSequence();
                 stateManager.SetPhase(MatchPhase.Aiming);
+                lastHandledPhase = MatchPhase.Aiming;
+                if (!Skills.SkillMatchController.IsGameplayInputLocked)
+                {
+                    StartShotTimer();
+                }
             }
             else
             {
                 // Không đưa được called ball vào lỗ hoặc gọi Safety -> Đổi lượt bình thường (không có foul)
                 Debug.Log("[TurnManager] Hết lượt đánh. Đổi lượt cho đối thủ.");
+                hasActedInCurrentTurn = false;
                 stateManager.State.SwitchTurn();
                 OnTurnChanged?.Invoke(stateManager.CurrentPlayerIndex);
                 stateManager.SetPhase(MatchPhase.Aiming);
+                lastHandledPhase = MatchPhase.Aiming;
+                if (!Skills.SkillMatchController.IsGameplayInputLocked)
+                {
+                    StartShotTimer();
+                }
             }
         }
 
@@ -365,6 +585,7 @@ namespace Game.Billiards.Match
         {
             if (stateManager != null)
             {
+                NotifyPlayerInputActivity(stateManager.CurrentPlayerIndex);
                 stateManager.SetPhase(MatchPhase.Aiming);
             }
         }

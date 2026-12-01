@@ -1,0 +1,10 @@
+<linker>
+  <assembly fullname="Assembly-CSharp" preserve="all"/>
+  <assembly fullname="PhotonUnityNetworking" preserve="all"/>
+  <assembly fullname="PhotonRealtime" preserve="all"/>
+  <assembly fullname="Photon3Unity3D" preserve="all"/>
+  <assembly fullname="PhotonVoice" preserve="all"/>
+  <assembly fullname="PhotonVoice.API" preserve="all"/>
+  <assembly fullname="PhotonVoice.Unity" preserve="all"/>
+  <assembly fullname="PhotonVoice.PUN" preserve="all"/>
+</linker>

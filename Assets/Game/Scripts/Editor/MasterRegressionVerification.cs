@@ -153,14 +153,6 @@ namespace Game.Billiards.Editor
 
         private static bool TestStandalonePackagingReadiness()
         {
-            // Kiểm tra tồn tại thư mục xuất bản Builds
-            string projectRoot = Path.GetDirectoryName(Application.dataPath);
-            string buildsDir = Path.Combine(projectRoot, "Builds");
-            if (!Directory.Exists(buildsDir))
-            {
-                Directory.CreateDirectory(buildsDir);
-            }
-
             // Kiểm tra phương thức Build Script
             var buildType = typeof(BuildScript);
             if (buildType == null || buildType.GetMethod("BuildWindowsStandalone") == null)

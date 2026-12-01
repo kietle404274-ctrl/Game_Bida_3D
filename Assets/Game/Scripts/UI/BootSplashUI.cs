@@ -20,7 +20,6 @@ namespace Game.Billiards.UI
         private RectTransform bgRect;
         private LoadingBar bar;
         private ProgressPacer pacer; // tạo trong Build() vì Random.Range không được gọi trong khởi tạo trường của MonoBehaviour
-        private Image ballRing;
         private RectTransform[] bokeh;
         private Image[] bokehImg;
         private float[] bokehSpeed;
@@ -92,6 +91,7 @@ namespace Game.Billiards.UI
 
             BuildBokeh(root);
             BuildLogo(root);
+            AgeRatingBadgeUI.AttachToCanvas(root);
 
             // thanh tải ở cột trái, dưới logo (tâm thanh = 150 + 380)
             bar = LoadingBar.Build(root, new Vector2(0f, 0.5f), new Vector2(530f, -150f), 760f);
@@ -100,33 +100,8 @@ namespace Game.Billiards.UI
 
         private void BuildLogo(Transform root)
         {
-            // Bi số 8 + vòng sáng
-            RectTransform ball = NewAnchored(root, "Ball", new Vector2(150f, 270f), new Vector2(130f, 130f));
-            Image b = ball.gameObject.AddComponent<Image>();
-            b.sprite = AvatarLibrary.DotSprite;
-            b.color = new Color(0.04f, 0.04f, 0.06f, 1f);
-            b.raycastTarget = false;
-            Image w = LoadingUiKit.NewImage(ball, "White", AvatarLibrary.DotSprite, Color.white);
-            w.rectTransform.anchorMin = w.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            w.rectTransform.sizeDelta = new Vector2(62f, 62f);
-            Text eight = LoadingUiKit.NewText(ball, "Eight", "8", 46, Color.black, TextAnchor.MiddleCenter, FontStyle.Bold);
-            eight.rectTransform.anchorMin = eight.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            eight.rectTransform.sizeDelta = new Vector2(62f, 62f);
-
-            ballRing = LoadingUiKit.NewImage(ball, "Ring", AvatarLibrary.RingSprite, Cyan);
-            ballRing.rectTransform.anchorMin = ballRing.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            ballRing.rectTransform.sizeDelta = new Vector2(170f, 170f);
-
-            Text t1 = LoadingUiKit.NewText(root, "Title1", Vi ? "CƠ THỦ ĐẠI CHIẾN" : "CUE CLASH 3D", 84, Gold, TextAnchor.MiddleLeft, FontStyle.Bold);
-            PlaceLeft(t1.rectTransform, new Vector2(150f, 100f), new Vector2(1200f, 140f));
-            t1.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(4f, -4f);
-
-            Text t2 = LoadingUiKit.NewText(root, "Title2", Vi ? "ĐẤU TRƯỜNG BIDA 8 BI 3D" : "8-BALL BILLIARDS ARENA", 46, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
-            PlaceLeft(t2.rectTransform, new Vector2(156f, 0f), new Vector2(1000f, 80f));
-            t2.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(3f, -3f);
-
-            Image line = LoadingUiKit.NewImage(root, "GoldLine", null, Gold);
-            PlaceLeft(line.rectTransform, new Vector2(158f, -52f), new Vector2(160f, 4f));
+            // Logo thương hiệu Đối Kháng Băng Hỏa Esport (Gợi ý 2) căn thẳng mép trái với thanh tiến trình bên dưới
+            BrandLogoUI.Create(root, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(114f, 108f), new Vector2(1060f, 225f));
         }
 
         private void BuildBokeh(Transform root)
@@ -210,14 +185,6 @@ namespace Game.Billiards.UI
 
             if (bgRect != null) bgRect.localPosition = new Vector3(Mathf.Sin(t * 0.4f) * 8f, Mathf.Cos(t * 0.3f) * 5f, 0f); // trôi nhẹ, không phóng to nên không mất chi tiết
 
-            if (ballRing != null)
-            {
-                float pulse = 1f + 0.06f * Mathf.Sin(t * 3f);
-                ballRing.rectTransform.localScale = Vector3.one * pulse;
-                Color c = Cyan; c.a = 0.55f + 0.4f * Mathf.Sin(t * 3f);
-                ballRing.color = c;
-            }
-
             if (bar != null)
             {
                 bar.Tick(t);
@@ -242,29 +209,6 @@ namespace Game.Billiards.UI
                     bokehImg[i].color = c;
                 }
             }
-        }
-
-        // ------------------------------------------------------------------ tiện ích
-
-        private static RectTransform NewAnchored(Transform parent, string name, Vector2 pos, Vector2 size)
-        {
-            GameObject go = new GameObject(name, typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            RectTransform r = go.GetComponent<RectTransform>();
-            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
-            r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = pos;
-            r.sizeDelta = size;
-            return r;
-        }
-
-        /// <summary>Đặt phần tử vào cột bên trái: neo trái - giữa, pivot trái - giữa.</summary>
-        private static void PlaceLeft(RectTransform r, Vector2 pos, Vector2 size)
-        {
-            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
-            r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = pos;
-            r.sizeDelta = size;
         }
     }
 }

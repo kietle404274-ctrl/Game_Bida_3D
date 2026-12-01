@@ -52,11 +52,21 @@ namespace Game.Billiards.UI
         public static bool OracleActive;
         /// <summary>Cú Đánh Siêu Thanh: kéo dài +65% đường dự đoán sau va chạm và hướng bật băng.</summary>
         public static bool OverdriveActive;
-        /// <summary>Khoảng cách từ tâm bi cái tới tâm bi chạm ảo (Ghost Ball) để đồng bộ chiều dài Nòng Pháo Điện Từ Siêu Thanh.</summary>
+        /// <summary>Khoảng cách từ tâm bi cái tới tâm bi chạm ảo (Ghost Ball) để đồng bộ chiều dài Mũi Tên Neon Rỗng Siêu Thanh (Phiên Bản 1).</summary>
         public static float OverdriveHitDistance = 0.45f;
+        /// <summary>Bi mục tiêu đang bị ngắm trúng khi bật Cú Đánh Siêu Thanh (để dựng Quầng Lửa Bốc Cao quanh bi mục tiêu như Phiên Bản 1).</summary>
+        public static BallController OverdriveTargetBall { get; private set; }
+        /// <summary>Tọa độ điểm chạm ảo (Ghost Ball) hiện tại khi bật Cú Đánh Siêu Thanh.</summary>
+        public static Vector3 OverdriveGhostPos { get; private set; }
         private bool overdriveStyleApplied;
         /// <summary>Phanh Từ Trường: ẩn tia lệch bi cái và hiển thị Thước Ngắm Khóa Điểm Dừng (Double-Octagon Brake Lock Reticle).</summary>
         public static bool MagneticAnchorActive;
+        /// <summary>Xung Kích Nổ Khuôn (#09): hiển thị Vòm Nổ Dự Đoán Tổ Ong Lục Giác 3D bán kính 38cm &amp; Mũi Tên Phản Lực Hất Văng (>>>).</summary>
+        public static bool ShockwaveNovaActive;
+        private bool shockwaveStyleApplied;
+        /// <summary>Bi Cái Bóng Ma (#05 - U Minh Linh Hồn): hiển thị Tia Ngắm Linh Hồn Xanh Ngọc + 2 Vòng Xoáy Xuyên Thấu Tím-Xanh &amp; Mũi Tên Kép (>>>).</summary>
+        public static bool PhantomCueActive;
+        private bool phantomStyleApplied;
         /// <summary>Màn Sương Ảo Ảnh: ẩn hoàn toàn thước ngắm của người chơi tại máy này.</summary>
         public static bool ForceHidden;
         /// <summary>Bi Cái Bóng Ma: các bi bi cái sẽ đi xuyên qua (thước ngắm bỏ qua).</summary>
@@ -112,6 +122,9 @@ namespace Game.Billiards.UI
             if (unifiedAimMat != null) Destroy(unifiedAimMat);
             if (outlineMat != null) Destroy(outlineMat);
             if (brakeGlowMat != null) Destroy(brakeGlowMat);
+            if (novaLineMat != null) Destroy(novaLineMat);
+            if (phantomLineMat != null) Destroy(phantomLineMat);
+            if (phantomMistBeamMat != null) Destroy(phantomMistBeamMat);
             if (oracleTintMat != null) Destroy(oracleTintMat);
             if (oracleGlowMat != null) Destroy(oracleGlowMat);
             if (oracleGlowTex != null) Destroy(oracleGlowTex);
@@ -157,21 +170,21 @@ namespace Game.Billiards.UI
                 overdriveStyleApplied = OverdriveActive;
                 if (OverdriveActive)
                 {
-                    // Bảng màu Pháo Điện Từ Siêu Thanh (Hyper-Railgun Plasma — Phương Án 3)
+                    // Bảng màu Cú Đánh Siêu Thanh — Phiên Bản 1 (Lốc Xoáy Lửa Vàng-Cam #FF9818 & Mũi Tên Neon Rỗng #FFE066)
                     ApplyColorToMaterial(unifiedAimMat, Color.white);
-                    ApplyColorToMaterial(outlineMat, new Color(1f, 0.22f, 0.42f, 0.88f));
+                    ApplyColorToMaterial(outlineMat, new Color(1.0f, 0.42f, 0.04f, 0.88f));
 
-                    SetLineVertexColor(pathLine, new Color(1f, 0.99f, 0.95f, 1f));
-                    SetLineVertexColor(pathOutline, new Color(1f, 0.16f, 0.35f, 0.86f));
+                    SetLineVertexColor(pathLine, new Color(1.0f, 0.96f, 0.78f, 1f));
+                    SetLineVertexColor(pathOutline, new Color(1.0f, 0.45f, 0.06f, 0.86f));
 
-                    SetLineVertexColor(ringLine, new Color(0.74f, 0.99f, 1f, 1f));
-                    SetLineVertexColor(ringOutline, new Color(0f, 0.78f, 1f, 0.90f));
+                    SetLineVertexColor(ringLine, new Color(1.0f, 0.88f, 0.36f, 1f));
+                    SetLineVertexColor(ringOutline, new Color(1.0f, 0.42f, 0.04f, 0.90f));
 
-                    SetLineVertexColor(targetLine, new Color(1f, 0.92f, 0.54f, 1f));
-                    SetLineVertexColor(targetOutline, new Color(1f, 0.16f, 0.34f, 0.88f));
+                    SetLineVertexColor(targetLine, new Color(1.0f, 0.90f, 0.38f, 1f));
+                    SetLineVertexColor(targetOutline, new Color(1.0f, 0.40f, 0.04f, 0.88f));
 
-                    SetLineVertexColor(deflectLine, new Color(0.68f, 0.98f, 1f, 0.95f));
-                    SetLineVertexColor(deflectOutline, new Color(0f, 0.68f, 1f, 0.78f));
+                    SetLineVertexColor(deflectLine, new Color(1.0f, 0.78f, 0.28f, 0.95f));
+                    SetLineVertexColor(deflectOutline, new Color(0.95f, 0.36f, 0.04f, 0.78f));
                     return;
                 }
                 else
@@ -187,6 +200,78 @@ namespace Game.Billiards.UI
             }
 
             if (OverdriveActive) return;
+
+            if (shockwaveStyleApplied != ShockwaveNovaActive)
+            {
+                shockwaveStyleApplied = ShockwaveNovaActive;
+                if (ShockwaveNovaActive)
+                {
+                    // Bảng màu Khoa Học Viễn Tưởng — Pháo Ion Quỹ Đạo (Ion Cyan #00D8FF + Cam Chiến Thuật #FF6B00 + Lõi Bạch Kim)
+                    ApplyColorToMaterial(unifiedAimMat, Color.white);
+                    ApplyColorToMaterial(outlineMat, new Color(0.0f, 0.85f, 1.0f, 0.88f));
+
+                    SetLineVertexColor(pathLine, new Color(0.96f, 0.99f, 1.0f, 1f));
+                    SetLineVertexColor(pathOutline, new Color(0.0f, 0.84f, 1.0f, 0.88f));
+
+                    SetLineVertexColor(ringLine, new Color(0.35f, 0.96f, 1.0f, 1f));
+                    SetLineVertexColor(ringOutline, new Color(1.0f, 0.42f, 0.0f, 0.92f));
+
+                    SetLineVertexColor(targetLine, new Color(1.0f, 0.82f, 0.28f, 1f));
+                    SetLineVertexColor(targetOutline, new Color(1.0f, 0.42f, 0.0f, 0.88f));
+
+                    SetLineVertexColor(deflectLine, new Color(0.52f, 0.96f, 1.0f, 0.95f));
+                    SetLineVertexColor(deflectOutline, new Color(0.0f, 0.72f, 1.0f, 0.78f));
+                    return;
+                }
+                else
+                {
+                    Color shadowColor = new Color(0.03f, 0.04f, 0.07f, 0.78f);
+                    ApplyColorToMaterial(outlineMat, shadowColor);
+                    SetLineVertexColor(pathOutline, shadowColor);
+                    SetLineVertexColor(ringOutline, shadowColor);
+                    SetLineVertexColor(targetOutline, shadowColor);
+                    SetLineVertexColor(deflectOutline, shadowColor);
+                    appliedTheme = (TableTheme)(-1);
+                }
+            }
+
+            if (ShockwaveNovaActive) return;
+
+            if (phantomStyleApplied != PhantomCueActive)
+            {
+                phantomStyleApplied = PhantomCueActive;
+                if (PhantomCueActive)
+                {
+                    // Bảng màu U Minh Linh Hồn (Spectral Wraith — Phương Án 1: Ectoplasm Mint #40FFD0 + Ghostly Ice Blue #66CCFF + Phantom Violet #A86BFF)
+                    ApplyColorToMaterial(unifiedAimMat, Color.white);
+                    ApplyColorToMaterial(outlineMat, new Color(0.25f, 1.0f, 0.82f, 0.90f));
+
+                    SetLineVertexColor(pathLine, new Color(0.90f, 1.0f, 0.97f, 1f));
+                    SetLineVertexColor(pathOutline, new Color(0.25f, 1.0f, 0.82f, 0.90f));
+
+                    SetLineVertexColor(ringLine, new Color(0.35f, 1.0f, 0.85f, 1f));
+                    SetLineVertexColor(ringOutline, new Color(0.68f, 0.42f, 1.0f, 0.88f));
+
+                    SetLineVertexColor(targetLine, new Color(0.40f, 1.0f, 0.85f, 1f));
+                    SetLineVertexColor(targetOutline, new Color(0.20f, 0.85f, 0.72f, 0.85f));
+
+                    SetLineVertexColor(deflectLine, new Color(0.48f, 0.92f, 1.0f, 0.94f));
+                    SetLineVertexColor(deflectOutline, new Color(0.55f, 0.38f, 0.96f, 0.80f));
+                    return;
+                }
+                else
+                {
+                    Color shadowColor = new Color(0.03f, 0.04f, 0.07f, 0.78f);
+                    ApplyColorToMaterial(outlineMat, shadowColor);
+                    SetLineVertexColor(pathOutline, shadowColor);
+                    SetLineVertexColor(ringOutline, shadowColor);
+                    SetLineVertexColor(targetOutline, shadowColor);
+                    SetLineVertexColor(deflectOutline, shadowColor);
+                    appliedTheme = (TableTheme)(-1);
+                }
+            }
+
+            if (PhantomCueActive) return;
 
             TableTheme activeTheme = TableThemeApplier.ResolveActiveMatchTableTheme();
             if (activeTheme == appliedTheme) return;
@@ -241,8 +326,11 @@ namespace Game.Billiards.UI
             if (deflectOutline != null) deflectOutline.enabled = visible;
             if (!visible)
             {
+                OverdriveTargetBall = null;
                 DisableOracleLines();
                 DisableBrakeLockReticle();
+                DisableShockwaveNovaPreview();
+                DisablePhantomWraithPreview();
             }
         }
 
@@ -271,7 +359,8 @@ namespace Game.Billiards.UI
 
         private bool ShouldShow()
         {
-            if (ForceHidden) return false;
+            // Mắt Thần Tiên Tri (OracleActive) nhìn xuyên qua Màn Sương Ảo Ảnh (ForceHidden)
+            if (ForceHidden && !OracleActive) return false;
             bool aimEnabled = GameSession.IsSkillModeMatch || GameSession.AimGuideEnabled;
             if (!aimEnabled && !OracleActive) return false;
             if (ballManager == null || cameraDirector == null || inputController == null) return false;
@@ -322,6 +411,8 @@ namespace Game.Billiards.UI
                 DisableLineWithOutline(deflectLine, deflectOutline);
                 DisableOracleLines();
                 DisableBrakeLockReticle();
+                DisableShockwaveNovaPreview();
+                DisablePhantomWraithPreview();
                 return;
             }
 
@@ -329,6 +420,8 @@ namespace Game.Billiards.UI
             if (OracleActive)
             {
                 DisableBrakeLockReticle();
+                DisableShockwaveNovaPreview();
+                DisablePhantomWraithPreview();
                 DrawOracle(origin, dir, radius, cueBall, drawY);
                 return;
             }
@@ -345,11 +438,21 @@ namespace Game.Billiards.UI
                 hitDistance = Vector3.Distance(new Vector3(origin.x, 0f, origin.z), new Vector3(clampedMiss.x, 0f, clampedMiss.z));
             }
             OverdriveHitDistance = hitDistance;
-
             Vector3 ghost = origin + dir * hitDistance;
+            OverdriveGhostPos = ghost;
+            OverdriveTargetBall = OverdriveActive ? targetBall : null;
 
-            // 1. Đường đi của bi cái
-            SetSegmentWithOutline(pathLine, pathOutline, origin, ghost, drawY);
+            // 1. Đường đi của bi cái:
+            // Khi bật Cú Đánh Siêu Thanh (OverdriveActive = true), ẩn hoàn toàn đường kẻ thẳng ở giữa (pathLine/pathOutline)
+            // để chỉ hiển thị 3 Mũi Tên Neon Rỗng Viền Kép (> > >) rời nhau trên thảm nỉ giống hệt 100% ảnh mẫu Phiên Bản 1!
+            if (OverdriveActive)
+            {
+                DisableLineWithOutline(pathLine, pathOutline);
+            }
+            else
+            {
+                SetSegmentWithOutline(pathLine, pathOutline, origin, ghost, drawY);
+            }
 
             if (!hitSomething)
             {
@@ -358,11 +461,38 @@ namespace Game.Billiards.UI
                 DisableLineWithOutline(deflectLine, deflectOutline);
                 DisableOracleLines();
                 DisableBrakeLockReticle();
+                DisableShockwaveNovaPreview();
+                DisablePhantomWraithPreview();
                 return;
             }
 
-            // 2. Vòng tròn bi cái tại điểm va chạm
-            DrawRing(ghost, radius, drawY);
+            // 2. Vòng tròn bi cái tại điểm va chạm (ẩn vòng tròn trắng mặc định nếu đã có Quầng Lửa Bi Mục Tiêu của Overdrive Phiên Bản 1)
+            if (OverdriveActive && targetBall != null)
+            {
+                DisableLineWithOutline(ringLine, ringOutline);
+            }
+            else
+            {
+                DrawRing(ghost, radius, drawY);
+            }
+
+            if (ShockwaveNovaActive)
+            {
+                DrawShockwaveNovaPreview(origin, ghost, dir, cueBall, targetBall, radius, drawY);
+            }
+            else
+            {
+                DisableShockwaveNovaPreview();
+            }
+
+            if (PhantomCueActive)
+            {
+                DrawPhantomWraithPreview(origin, ghost, dir, cueBall, targetBall, radius, drawY);
+            }
+            else
+            {
+                DisablePhantomWraithPreview();
+            }
 
             if (targetBall != null)
             {
@@ -592,6 +722,738 @@ namespace Game.Billiards.UI
             brakeTargetArrow.SetPosition(1, new Vector3(targetEnd.x, y, targetEnd.z));
             brakeTargetArrow.SetPosition(2, new Vector3(w2.x, y, w2.z));
             brakeTargetArrow.enabled = true;
+        }
+
+        // =====================================================================
+        // Xung Kích Nổ Khuôn (#09): Vòm Nổ Dự Đoán Tổ Ong Lục Giác 3D Bán Kính 38cm & Mũi Tên Phản Lực Hất Văng (>>>)
+        // (Khớp 100% Hình 2: Sci-Fi Orbital Ion Aiming Line & 38cm Geodesic Preview Dome)
+        // =====================================================================
+
+        private const float NovaPreviewRadius = 0.38f;
+        private const float NovaPreviewDomeHeightScale = 0.56f;
+        private const int NovaAimChevronPool = 4;
+        private const int MaxNovaTargetLocks = 15;
+        private const int ChevronsPerTargetBall = 3;
+
+        private Material novaLineMat;
+        private GameObject novaPreviewRoot;
+        private GameObject novaReticleQuad;
+        private MeshRenderer novaReticleMr;
+        private MaterialPropertyBlock novaReticleProps;
+
+        private GameObject novaDomeGroup;
+        private MeshRenderer novaDomeMeshMr;
+        private MaterialPropertyBlock novaDomeProps;
+        private Transform novaScanRingA;
+        private Transform novaScanRingB;
+        private LineRenderer novaOrbitalBeamGlow;
+        private LineRenderer novaOrbitalBeamCore;
+        private LineRenderer novaApexLensRing;
+
+        private LineRenderer[] novaAimChevrons;
+        private LineRenderer[] novaBallLockRings;
+        private LineRenderer[] novaBallVectorLines;
+        private LineRenderer[,] novaBallKnockChevrons;
+        private LineRenderer novaEightWarnTri;
+        private LineRenderer novaEightWarnExclaim;
+        private LineRenderer novaEightWarnDot;
+
+        private void EnsureShockwaveNovaPreview()
+        {
+            if (novaPreviewRoot != null) return;
+
+            Shader s = Shader.Find("Sprites/Default");
+            if (s == null) s = Shader.Find("Unlit/Color");
+            novaLineMat = new Material(s);
+            if (novaLineMat.HasProperty("_Color")) novaLineMat.SetColor("_Color", Color.white);
+
+            Color ionCyan = new Color(0.00f, 0.86f, 1.00f, 0.92f);
+            Color hazardOrange = new Color(1.00f, 0.42f, 0.00f, 0.94f);
+            Color whitePlatinum = new Color(0.95f, 0.99f, 1.00f, 0.98f);
+
+            novaPreviewRoot = new GameObject("AimGuide_ShockwaveNova3D_Root");
+            novaPreviewRoot.transform.SetParent(transform, false);
+
+            // 1. Đĩa Khóa Quỹ Đạo 38cm trên mặt nỉ (sn_orbital_reticle_38cm.png: có vạch chia 360° + nhãn độ + 4 cung Cam Chiến Thuật)
+            novaReticleQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            novaReticleQuad.name = "AimGuide_NovaOrbitalReticle38cm";
+            var rqCol = novaReticleQuad.GetComponent<Collider>();
+            if (rqCol != null) Destroy(rqCol);
+            novaReticleQuad.transform.SetParent(novaPreviewRoot.transform, false);
+            float reticleQuadScale = (NovaPreviewRadius / 0.82f) * 2f; // R_ring(0.82) = 0.38m
+            novaReticleQuad.transform.localScale = new Vector3(reticleQuadScale, reticleQuadScale, 1f);
+            novaReticleMr = novaReticleQuad.GetComponent<MeshRenderer>();
+            if (novaReticleMr != null)
+            {
+                novaReticleMr.sharedMaterial = Game.Billiards.Skills.SkillFx.GetSciFiOrbitalReticleMaterial();
+                novaReticleMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                novaReticleMr.receiveShadows = false;
+                novaReticleMr.sortingOrder = 2;
+            }
+
+            // 2. Vòm Nổ Dự Đoán Tổ Ong Lục Giác 3D (Geodesic Hexagonal Preview Dome R = 0.38m)
+            novaDomeGroup = new GameObject("AimGuide_NovaGeodesicDome3D");
+            novaDomeGroup.transform.SetParent(novaPreviewRoot.transform, false);
+            novaDomeGroup.transform.localScale = new Vector3(NovaPreviewRadius, NovaPreviewRadius, NovaPreviewRadius);
+
+            var domeMeshGo = Game.Billiards.Skills.SkillFx.BuildSciFiGeodesicDomeMesh(
+                "NovaPreviewHexMesh", novaDomeGroup.transform, 1f, NovaPreviewDomeHeightScale, 28, 10, false);
+            novaDomeMeshMr = domeMeshGo.GetComponent<MeshRenderer>();
+            if (novaDomeMeshMr != null) novaDomeMeshMr.sortingOrder = 4;
+
+            Game.Billiards.Skills.SkillFx.BuildSciFiGeodesicWireframeOverlay(
+                "NovaPreviewHexWireframe", novaDomeGroup.transform, 1.003f, NovaPreviewDomeHeightScale,
+                new Color(0.0f, 0.86f, 1.0f, 0.72f),
+                new Color(1.0f, 0.44f, 0.02f, 0.86f),
+                new Color(0.94f, 0.99f, 1.0f, 0.88f));
+
+            // 2 Vòng Sóng Quét Radar Ngang (Horizontal Radar Scan Rings) trượt dọc vòm 3D
+            var srA = Game.Billiards.Skills.SkillFx.NewCircle("NovaDomeScanRingA", novaDomeGroup.transform, whitePlatinum, 1f, 0.0042f, 48);
+            novaScanRingA = srA.transform;
+            var srB = Game.Billiards.Skills.SkillFx.NewCircle("NovaDomeScanRingB", novaDomeGroup.transform, hazardOrange, 1f, 0.0048f, 48);
+            novaScanRingB = srB.transform;
+
+            // Tia Laser Định Vị Quỹ Đạo thẳng đứng từ bầu trời xuyên qua đỉnh vòm xuống tâm Bi Ảo (Ghost Ball)
+            novaOrbitalBeamGlow = CreateLine("AimGuide_NovaOrbitalBeamGlow", novaLineMat, new Color(0f, 0.86f, 1f, 0.38f), lineWidth * 3.4f, 2, false, 5);
+            novaOrbitalBeamCore = CreateLine("AimGuide_NovaOrbitalBeamCore", novaLineMat, whitePlatinum, lineWidth * 0.95f, 2, false, 6);
+            novaApexLensRing = CreateLine("AimGuide_NovaApexLensRing", novaLineMat, hazardOrange, lineWidth * 0.90f, 24, true, 6);
+
+            // 3. Các mũi tên xung năng lượng (>>>) chạy dọc đường ngắm vào tâm Bi Ảo
+            novaAimChevrons = new LineRenderer[NovaAimChevronPool];
+            for (int i = 0; i < NovaAimChevronPool; i++)
+            {
+                novaAimChevrons[i] = CreateLine("AimGuide_NovaAimChevron_" + i, novaLineMat, ionCyan, lineWidth * 0.95f, 3, false, 4);
+            }
+
+            // 4. Khung khóa mục tiêu & Mũi tên phản lực 3 tầng (>>>) cho từng viên bi nằm trong bán kính 38cm
+            novaBallLockRings = new LineRenderer[MaxNovaTargetLocks];
+            novaBallVectorLines = new LineRenderer[MaxNovaTargetLocks];
+            novaBallKnockChevrons = new LineRenderer[MaxNovaTargetLocks, ChevronsPerTargetBall];
+            for (int i = 0; i < MaxNovaTargetLocks; i++)
+            {
+                novaBallLockRings[i] = CreateLine("AimGuide_NovaBallLock_" + i, novaLineMat, hazardOrange, lineWidth * 0.92f, 8, true, 5);
+                novaBallVectorLines[i] = CreateLine("AimGuide_NovaBallVec_" + i, novaLineMat, hazardOrange, lineWidth * 0.85f, 2, false, 5);
+                for (int c = 0; c < ChevronsPerTargetBall; c++)
+                {
+                    novaBallKnockChevrons[i, c] = CreateLine($"AimGuide_NovaBallKnock_{i}_{c}", novaLineMat, whitePlatinum, lineWidth * 1.05f, 3, false, 6);
+                }
+            }
+
+            // 5. Biểu tượng Tam Giác Cảnh Báo Đỏ (!) lơ lửng trên đầu Bi Số 8 nếu Bi 8 nằm trong vùng nổ 38cm
+            Color crimsonDanger = new Color(1.0f, 0.16f, 0.28f, 0.98f);
+            novaEightWarnTri = CreateLine("AimGuide_Nova8BallWarnTri", novaLineMat, crimsonDanger, lineWidth * 1.15f, 3, true, 7);
+            novaEightWarnExclaim = CreateLine("AimGuide_Nova8BallWarnBar", novaLineMat, Color.white, lineWidth * 1.10f, 2, false, 8);
+            novaEightWarnDot = CreateLine("AimGuide_Nova8BallWarnDot", novaLineMat, Color.white, lineWidth * 1.20f, 4, true, 8);
+
+            DisableShockwaveNovaPreview();
+        }
+
+        private void DisableShockwaveNovaPreview()
+        {
+            if (novaPreviewRoot == null) return;
+            if (novaPreviewRoot.activeSelf) novaPreviewRoot.SetActive(false);
+            if (novaOrbitalBeamGlow != null) novaOrbitalBeamGlow.enabled = false;
+            if (novaOrbitalBeamCore != null) novaOrbitalBeamCore.enabled = false;
+            if (novaApexLensRing != null) novaApexLensRing.enabled = false;
+            if (novaAimChevrons != null)
+            {
+                for (int i = 0; i < novaAimChevrons.Length; i++)
+                    if (novaAimChevrons[i] != null) novaAimChevrons[i].enabled = false;
+            }
+            if (novaBallLockRings != null)
+            {
+                for (int i = 0; i < MaxNovaTargetLocks; i++)
+                {
+                    if (novaBallLockRings[i] != null) novaBallLockRings[i].enabled = false;
+                    if (novaBallVectorLines[i] != null) novaBallVectorLines[i].enabled = false;
+                    for (int c = 0; c < ChevronsPerTargetBall; c++)
+                        if (novaBallKnockChevrons[i, c] != null) novaBallKnockChevrons[i, c].enabled = false;
+                }
+            }
+            if (novaEightWarnTri != null) novaEightWarnTri.enabled = false;
+            if (novaEightWarnExclaim != null) novaEightWarnExclaim.enabled = false;
+            if (novaEightWarnDot != null) novaEightWarnDot.enabled = false;
+        }
+
+        private void DrawShockwaveNovaPreview(Vector3 origin, Vector3 ghostPos, Vector3 aimDir, BallController cueBall, BallController primaryTarget, float ballRadius, float drawY)
+        {
+            EnsureShockwaveNovaPreview();
+            if (!novaPreviewRoot.activeSelf) novaPreviewRoot.SetActive(true);
+
+            float t = Time.time;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(t * 6.5f);
+            float baseClothY = drawY + 0.0005f;
+
+            // 1. Cập nhật Đĩa Khóa Quỹ Đạo 38cm trên mặt nỉ
+            if (novaReticleQuad != null)
+            {
+                novaReticleQuad.transform.position = new Vector3(ghostPos.x, baseClothY, ghostPos.z);
+                novaReticleQuad.transform.rotation = Quaternion.Euler(90f, t * 14f, 0f);
+                if (novaReticleMr != null)
+                {
+                    if (novaReticleProps == null) novaReticleProps = new MaterialPropertyBlock();
+                    novaReticleMr.GetPropertyBlock(novaReticleProps);
+                    float retAlpha = Mathf.Lerp(0.84f, 0.98f, pulse);
+                    novaReticleProps.SetColor("_Color", new Color(1f, 1f, 1f, retAlpha));
+                    novaReticleMr.SetPropertyBlock(novaReticleProps);
+                }
+            }
+
+            // 2. Cập nhật Vòm Nổ Dự Đoán Tổ Ong Lục Giác 3D (R = 0.38m) + 2 Vòng Quét Radar
+            if (novaDomeGroup != null)
+            {
+                novaDomeGroup.transform.position = new Vector3(ghostPos.x, baseClothY + 0.0006f, ghostPos.z);
+                novaDomeGroup.transform.rotation = Quaternion.Euler(0f, -t * 18f, 0f);
+                if (novaDomeMeshMr != null)
+                {
+                    if (novaDomeProps == null) novaDomeProps = new MaterialPropertyBlock();
+                    novaDomeMeshMr.GetPropertyBlock(novaDomeProps);
+                    float domeAlpha = Mathf.Lerp(0.66f, 0.86f, pulse);
+                    novaDomeProps.SetColor("_Color", new Color(1f, 1f, 1f, domeAlpha));
+                    novaDomeMeshMr.SetPropertyBlock(novaDomeProps);
+                }
+
+                if (novaScanRingA != null)
+                {
+                    float sweepA = (t * 0.65f) % 1f;
+                    float latA = Mathf.Lerp(0.84f, 0.08f, sweepA) * Mathf.PI * 0.5f;
+                    float rLatA = Mathf.Cos(latA);
+                    float yLatA = Mathf.Sin(latA) * NovaPreviewDomeHeightScale;
+                    novaScanRingA.localPosition = new Vector3(0f, yLatA, 0f);
+                    novaScanRingA.localScale = new Vector3(rLatA, rLatA, 1f);
+                }
+                if (novaScanRingB != null)
+                {
+                    float sweepB = (t * 0.65f + 0.5f) % 1f;
+                    float latB = Mathf.Lerp(0.84f, 0.08f, sweepB) * Mathf.PI * 0.5f;
+                    float rLatB = Mathf.Cos(latB);
+                    float yLatB = Mathf.Sin(latB) * NovaPreviewDomeHeightScale;
+                    novaScanRingB.localPosition = new Vector3(0f, yLatB, 0f);
+                    novaScanRingB.localScale = new Vector3(rLatB, rLatB, 1f);
+                }
+            }
+
+            // Tia Laser Định Vị Quỹ Đạo thẳng đứng từ đỉnh vòm xuống tâm Bi Ảo (Ghost Ball)
+            float domeApexY = baseClothY + NovaPreviewRadius * NovaPreviewDomeHeightScale;
+            float beamTopY = domeApexY + 0.14f;
+            if (novaOrbitalBeamGlow != null)
+            {
+                novaOrbitalBeamGlow.positionCount = 2;
+                novaOrbitalBeamGlow.SetPosition(0, new Vector3(ghostPos.x, baseClothY + 0.002f, ghostPos.z));
+                novaOrbitalBeamGlow.SetPosition(1, new Vector3(ghostPos.x, beamTopY, ghostPos.z));
+                novaOrbitalBeamGlow.enabled = true;
+            }
+            if (novaOrbitalBeamCore != null)
+            {
+                novaOrbitalBeamCore.positionCount = 2;
+                novaOrbitalBeamCore.SetPosition(0, new Vector3(ghostPos.x, baseClothY + 0.002f, ghostPos.z));
+                novaOrbitalBeamCore.SetPosition(1, new Vector3(ghostPos.x, beamTopY, ghostPos.z));
+                novaOrbitalBeamCore.enabled = true;
+            }
+            if (novaApexLensRing != null)
+            {
+                DrawCircle(novaApexLensRing, null, ghostPos, 0.036f + 0.004f * pulse, domeApexY);
+            }
+
+            // 3. Mũi tên năng lượng (>>>) chạy dọc đường ngắm vào tâm Bi Ảo
+            float aimLen = Vector3.Distance(new Vector3(origin.x, 0f, origin.z), new Vector3(ghostPos.x, 0f, ghostPos.z));
+            Vector3 aimPerp = new Vector3(-aimDir.z, 0f, aimDir.x);
+            float chevWing = ballRadius * 0.42f;
+            float aimScroll = (t * 1.85f) % 1f;
+            for (int i = 0; i < NovaAimChevronPool; i++)
+            {
+                var lr = novaAimChevrons[i];
+                if (lr == null) continue;
+                if (aimLen < 0.12f)
+                {
+                    lr.enabled = false;
+                    continue;
+                }
+                float u = ((i + aimScroll) / NovaAimChevronPool) % 1f;
+                float d = Mathf.Lerp(0.05f, Mathf.Max(0.06f, aimLen - 0.045f), u);
+                Vector3 pos = origin + aimDir * d;
+                Vector3 p0 = pos - aimDir * (chevWing * 0.85f) + aimPerp * chevWing;
+                Vector3 p1 = pos + aimDir * (chevWing * 0.45f);
+                Vector3 p2 = pos - aimDir * (chevWing * 0.85f) - aimPerp * chevWing;
+                float cAlpha = Mathf.Sin(u * Mathf.PI) * 0.92f;
+                Color cCol = Color.Lerp(new Color(0f, 0.86f, 1f, cAlpha), new Color(1f, 0.98f, 1f, cAlpha), 0.45f);
+                SetLineVertexColor(lr, cCol);
+                lr.positionCount = 3;
+                lr.SetPosition(0, new Vector3(p0.x, drawY + 0.0012f, p0.z));
+                lr.SetPosition(1, new Vector3(p1.x, drawY + 0.0012f, p1.z));
+                lr.SetPosition(2, new Vector3(p2.x, drawY + 0.0012f, p2.z));
+                lr.enabled = true;
+            }
+
+            // 4. Quét tất cả bi mục tiêu nằm trong bán kính nổ 38cm (NovaPreviewRadius = 0.38m) quanh Ghost Ball
+            int lockCount = 0;
+            bool eightBallInDanger = false;
+            Vector3 eightBallPos = Vector3.zero;
+            var allBalls = ballManager != null ? ballManager.AllBalls : null;
+
+            if (allBalls != null)
+            {
+                for (int i = 0; i < allBalls.Length && lockCount < MaxNovaTargetLocks; i++)
+                {
+                    var b = allBalls[i];
+                    if (b == null || b == cueBall || b.IsPocketed || !b.gameObject.activeInHierarchy) continue;
+
+                    Vector3 bPos = b.transform.position;
+                    Vector3 dVec = new Vector3(bPos.x - ghostPos.x, 0f, bPos.z - ghostPos.z);
+                    float dist = dVec.magnitude;
+                    bool isPrimary = (b == primaryTarget);
+                    if (!isPrimary && (dist > NovaPreviewRadius || dist < 0.001f)) continue;
+
+                    Vector3 knockDir = dist > 0.0001f ? (dVec / dist) : aimDir;
+                    Vector3 knockPerp = new Vector3(-knockDir.z, 0f, knockDir.x);
+                    float normStrength = isPrimary ? 1f : Mathf.Clamp01(1f - dist / NovaPreviewRadius);
+                    bool isEight = b.IsEightBall;
+
+                    Color lockCol;
+                    Color chevronCol;
+                    if (isEight)
+                    {
+                        eightBallInDanger = true;
+                        eightBallPos = bPos;
+                        float dangerFlash = 0.5f + 0.5f * Mathf.Sin(t * 16f);
+                        lockCol = Color.Lerp(new Color(1f, 0.10f, 0.22f, 0.98f), new Color(1f, 0.45f, 0.15f, 1f), dangerFlash);
+                        chevronCol = Color.Lerp(new Color(1f, 0.18f, 0.28f, 1f), Color.white, 0.35f * dangerFlash);
+                    }
+                    else if (isPrimary)
+                    {
+                        lockCol = new Color(1.0f, 0.52f, 0.05f, 0.96f);
+                        chevronCol = new Color(1.0f, 0.86f, 0.32f, 0.98f);
+                    }
+                    else
+                    {
+                        lockCol = Color.Lerp(new Color(0.0f, 0.84f, 1.0f, 0.88f), new Color(1.0f, 0.48f, 0.04f, 0.95f), normStrength * 0.65f);
+                        chevronCol = Color.Lerp(new Color(0.35f, 0.96f, 1.0f, 0.95f), new Color(1.0f, 0.65f, 0.15f, 0.98f), normStrength);
+                    }
+
+                    // Vòng bát giác khóa mục tiêu dưới chân bi
+                    var ringLr = novaBallLockRings[lockCount];
+                    float lockR = ballRadius * (isEight ? Mathf.Lerp(1.28f, 1.44f, pulse) : 1.24f);
+                    float lockY = drawY + 0.0014f;
+                    SetLineVertexColor(ringLr, lockCol);
+                    ringLr.positionCount = 8;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        float a = (k * 45f + 22.5f + t * (isEight ? -90f : 40f)) * Mathf.Deg2Rad;
+                        ringLr.SetPosition(k, new Vector3(bPos.x + Mathf.Cos(a) * lockR, lockY, bPos.z + Mathf.Sin(a) * lockR));
+                    }
+                    ringLr.enabled = true;
+
+                    // Tia vector hướng văng & 3 mũi tên phản lực (>>>)
+                    float vecLen = Mathf.Lerp(0.095f, 0.225f, Mathf.Pow(normStrength, 0.72f));
+                    Vector3 vecStart = bPos + knockDir * (ballRadius * 1.18f);
+                    Vector3 vecEnd = ClampRayEndToTable(vecStart, knockDir, vecLen, ballRadius * 0.5f);
+                    float actualVecLen = Vector3.Distance(new Vector3(vecStart.x, 0f, vecStart.z), new Vector3(vecEnd.x, 0f, vecEnd.z));
+
+                    var vecLr = novaBallVectorLines[lockCount];
+                    SetLineVertexColor(vecLr, new Color(lockCol.r, lockCol.g, lockCol.b, 0.78f));
+                    vecLr.positionCount = 2;
+                    vecLr.SetPosition(0, new Vector3(vecStart.x, lockY, vecStart.z));
+                    vecLr.SetPosition(1, new Vector3(vecEnd.x, lockY, vecEnd.z));
+                    vecLr.enabled = actualVecLen > 0.02f;
+
+                    float wSize = ballRadius * 0.38f;
+                    float scroll = (t * 2.4f) % 1f;
+                    for (int c = 0; c < ChevronsPerTargetBall; c++)
+                    {
+                        var cLr = novaBallKnockChevrons[lockCount, c];
+                        if (actualVecLen < 0.035f)
+                        {
+                            cLr.enabled = false;
+                            continue;
+                        }
+                        float u = ((c + scroll) / ChevronsPerTargetBall) % 1f;
+                        Vector3 cPos = vecStart + knockDir * (actualVecLen * Mathf.Lerp(0.18f, 0.96f, u));
+                        Vector3 cp0 = cPos - knockDir * (wSize * 0.80f) + knockPerp * wSize;
+                        Vector3 cp1 = cPos + knockDir * (wSize * 0.45f);
+                        Vector3 cp2 = cPos - knockDir * (wSize * 0.80f) - knockPerp * wSize;
+                        float alphaC = Mathf.Lerp(0.45f, 1.0f, Mathf.Sin(u * Mathf.PI));
+                        SetLineVertexColor(cLr, new Color(chevronCol.r, chevronCol.g, chevronCol.b, alphaC));
+                        cLr.positionCount = 3;
+                        cLr.SetPosition(0, new Vector3(cp0.x, lockY + 0.0005f, cp0.z));
+                        cLr.SetPosition(1, new Vector3(cp1.x, lockY + 0.0005f, cp1.z));
+                        cLr.SetPosition(2, new Vector3(cp2.x, lockY + 0.0005f, cp2.z));
+                        cLr.enabled = true;
+                    }
+
+                    lockCount++;
+                }
+            }
+
+            for (int i = lockCount; i < MaxNovaTargetLocks; i++)
+            {
+                if (novaBallLockRings[i] != null) novaBallLockRings[i].enabled = false;
+                if (novaBallVectorLines[i] != null) novaBallVectorLines[i].enabled = false;
+                for (int c = 0; c < ChevronsPerTargetBall; c++)
+                    if (novaBallKnockChevrons[i, c] != null) novaBallKnockChevrons[i, c].enabled = false;
+            }
+
+            // 5. Hiển thị Tam Giác Cảnh Báo Đỏ (!) lơ lửng trên Bi Số 8 nếu Bi 8 nằm trong vùng nổ 38cm
+            if (eightBallInDanger && novaEightWarnTri != null)
+            {
+                Vector3 camRight = Vector3.right;
+                var cam = UnityEngine.Camera.main;
+                if (cam != null)
+                {
+                    camRight = cam.transform.right;
+                    camRight.y = 0f;
+                    if (camRight.sqrMagnitude > 0.001f) camRight.Normalize();
+                    else camRight = Vector3.right;
+                }
+                float bobY = drawY + ballRadius * 2.4f + 0.028f + 0.005f * Mathf.Sin(t * 10f);
+                Vector3 triCenter = new Vector3(eightBallPos.x, bobY, eightBallPos.z);
+                float triH = 0.032f;
+                float triHalfW = 0.020f;
+
+                novaEightWarnTri.positionCount = 3;
+                novaEightWarnTri.SetPosition(0, triCenter + Vector3.up * (triH * 0.62f));
+                novaEightWarnTri.SetPosition(1, triCenter - Vector3.up * (triH * 0.38f) + camRight * triHalfW);
+                novaEightWarnTri.SetPosition(2, triCenter - Vector3.up * (triH * 0.38f) - camRight * triHalfW);
+                novaEightWarnTri.enabled = true;
+
+                novaEightWarnExclaim.positionCount = 2;
+                novaEightWarnExclaim.SetPosition(0, triCenter + Vector3.up * (triH * 0.26f));
+                novaEightWarnExclaim.SetPosition(1, triCenter - Vector3.up * (triH * 0.08f));
+                novaEightWarnExclaim.enabled = true;
+
+                float dotR = 0.0025f;
+                Vector3 dotC = triCenter - Vector3.up * (triH * 0.22f);
+                novaEightWarnDot.positionCount = 4;
+                novaEightWarnDot.SetPosition(0, dotC + Vector3.up * dotR);
+                novaEightWarnDot.SetPosition(1, dotC + camRight * dotR);
+                novaEightWarnDot.SetPosition(2, dotC - Vector3.up * dotR);
+                novaEightWarnDot.SetPosition(3, dotC - camRight * dotR);
+                novaEightWarnDot.enabled = true;
+            }
+            else
+            {
+                if (novaEightWarnTri != null) novaEightWarnTri.enabled = false;
+                if (novaEightWarnExclaim != null) novaEightWarnExclaim.enabled = false;
+                if (novaEightWarnDot != null) novaEightWarnDot.enabled = false;
+            }
+        }
+
+        // =====================================================================
+        // Bi Cái Bóng Ma (#05): Tia Ngắm U Minh Linh Hồn & 2 Vòng Xoáy Xuyên Thấu Tím-Xanh + Mũi Tên Kép (>>>)
+        // (Khớp 100% Panel 1: 1. SPECTRAL WRAITH - U MINH LINH HỒN)
+        // =====================================================================
+
+        private const int PhantomVortexCount = 2;
+        private const int PhantomChevronCount = 6; // 3 cụm x 2 mũi tên kép (>>)
+        private Material phantomLineMat;
+        private Material phantomMistBeamMat;
+        private GameObject phantomPreviewRoot;
+        private LineRenderer phantomMistAuraBeam;
+        private LineRenderer phantomMistNeonBeam;
+        private Transform[] phantomVortexQuads;
+        private LineRenderer[] phantomVortexInnerRings;
+        private LineRenderer[] phantomChevrons;
+        private LineRenderer phantomTargetHaloRing;
+        private LineRenderer phantomTargetInnerRing;
+
+        private void EnsurePhantomWraithPreview()
+        {
+            if (phantomPreviewRoot != null) return;
+
+            Shader s = Shader.Find("Sprites/Default");
+            if (s == null) s = Shader.Find("Unlit/Color");
+            phantomLineMat = new Material(s);
+            if (phantomLineMat.HasProperty("_Color")) phantomLineMat.SetColor("_Color", Color.white);
+
+            if (oracleGlowTex == null) oracleGlowTex = CreateOracleGlowTexture();
+            phantomMistBeamMat = new Material(s)
+            {
+                mainTexture = oracleGlowTex
+            };
+            if (phantomMistBeamMat.HasProperty("_Color")) phantomMistBeamMat.SetColor("_Color", Color.white);
+
+            Color ectoMint = new Color(0.25f, 1.00f, 0.82f, 1f);      // #40FFD0
+            Color ghostIce = new Color(0.45f, 0.88f, 1.00f, 1f);      // #73E0FF
+            Color phantomViolet = new Color(0.72f, 0.46f, 1.00f, 1f); // #B875FF
+            Color whiteSpirit = new Color(0.92f, 1.00f, 0.98f, 1f);
+
+            phantomPreviewRoot = new GameObject("AimGuide_PhantomWraith3D_Root");
+            phantomPreviewRoot.transform.SetParent(transform, false);
+
+            // 1. Hào quang khói linh hồn xanh ngọc dọc tia ngắm (2 lớp Glow mềm)
+            phantomMistAuraBeam = CreateLine("AimGuide_PhantomMistAura", phantomMistBeamMat, new Color(ectoMint.r, ectoMint.g, ectoMint.b, 0.42f), lineWidth * 5.8f, 2, false, 0);
+            phantomMistAuraBeam.transform.SetParent(phantomPreviewRoot.transform, false);
+            phantomMistAuraBeam.textureMode = LineTextureMode.Stretch;
+            phantomMistAuraBeam.numCapVertices = 4;
+
+            phantomMistNeonBeam = CreateLine("AimGuide_PhantomMistNeon", phantomMistBeamMat, new Color(ghostIce.r, ghostIce.g, ghostIce.b, 0.72f), lineWidth * 2.6f, 2, false, 1);
+            phantomMistNeonBeam.transform.SetParent(phantomPreviewRoot.transform, false);
+            phantomMistNeonBeam.textureMode = LineTextureMode.Stretch;
+            phantomMistNeonBeam.numCapVertices = 4;
+
+            // 2. Hai Vòng Xoáy Xuyên Thấu Linh Hồn Tím-Xanh (pc_spectral_vortex_ring.png) nằm trên hành lang tia ngắm
+            phantomVortexQuads = new Transform[PhantomVortexCount];
+            phantomVortexInnerRings = new LineRenderer[PhantomVortexCount];
+            Material vortexMat = Game.Billiards.Skills.SkillFx.GetPhantomSpectralVortexMaterial();
+
+            for (int i = 0; i < PhantomVortexCount; i++)
+            {
+                var vQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                vQuad.name = "AimGuide_PhantomVortexQuad_" + i;
+                var col = vQuad.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                vQuad.transform.SetParent(phantomPreviewRoot.transform, false);
+                vQuad.transform.localScale = new Vector3(0.118f, 0.118f, 1f);
+                var mr = vQuad.GetComponent<MeshRenderer>();
+                if (mr != null)
+                {
+                    mr.sharedMaterial = vortexMat;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    mr.sortingOrder = 4;
+                }
+                phantomVortexQuads[i] = vQuad.transform;
+
+                phantomVortexInnerRings[i] = CreateLine("AimGuide_PhantomVortexInner_" + i, phantomLineMat, phantomViolet, lineWidth * 0.82f, 28, true, 5);
+                phantomVortexInnerRings[i].transform.SetParent(phantomPreviewRoot.transform, false);
+            }
+
+            // 3. Sáu Mũi Tên Linh Hồn (3 cụm x 2 mũi tên kép >>) dọc tia ngắm
+            phantomChevrons = new LineRenderer[PhantomChevronCount];
+            for (int i = 0; i < PhantomChevronCount; i++)
+            {
+                Color cCol = (i % 2 == 0) ? whiteSpirit : ectoMint;
+                phantomChevrons[i] = CreateLine("AimGuide_PhantomChevron_" + i, phantomLineMat, cCol, lineWidth * 1.05f, 3, false, 6);
+                phantomChevrons[i].transform.SetParent(phantomPreviewRoot.transform, false);
+            }
+
+            // 4. Vòng Khóa Linh Hồn Xanh Ngọc dưới chân Bi Mục Tiêu (#3 trong hình mẫu)
+            phantomTargetHaloRing = CreateLine("AimGuide_PhantomTargetHalo", phantomLineMat, ectoMint, lineWidth * 1.15f, 36, true, 5);
+            phantomTargetHaloRing.transform.SetParent(phantomPreviewRoot.transform, false);
+
+            phantomTargetInnerRing = CreateLine("AimGuide_PhantomTargetInner", phantomLineMat, whiteSpirit, lineWidth * 0.68f, 32, true, 6);
+            phantomTargetInnerRing.transform.SetParent(phantomPreviewRoot.transform, false);
+
+            DisablePhantomWraithPreview();
+        }
+
+        private void DisablePhantomWraithPreview()
+        {
+            if (phantomMistAuraBeam != null)
+            {
+                phantomMistAuraBeam.enabled = false;
+                phantomMistAuraBeam.positionCount = 0;
+            }
+            if (phantomMistNeonBeam != null)
+            {
+                phantomMistNeonBeam.enabled = false;
+                phantomMistNeonBeam.positionCount = 0;
+            }
+            if (phantomPreviewRoot != null && phantomPreviewRoot.activeSelf)
+            {
+                phantomPreviewRoot.SetActive(false);
+            }
+        }
+
+        private void DrawPhantomWraithPreview(Vector3 origin, Vector3 ghostPos, Vector3 dir, BallController cueBall, BallController targetBall, float ballRadius, float drawY)
+        {
+            EnsurePhantomWraithPreview();
+            if (!phantomPreviewRoot.activeSelf) phantomPreviewRoot.SetActive(true);
+
+            float t = Time.time;
+            float rayLen = Vector3.Distance(new Vector3(origin.x, 0f, origin.z), new Vector3(ghostPos.x, 0f, ghostPos.z));
+            Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
+
+            Color ectoMint = new Color(0.25f, 1.00f, 0.82f, 1f);
+            Color ghostIce = new Color(0.45f, 0.88f, 1.00f, 1f);
+            Color phantomViolet = new Color(0.74f, 0.48f, 1.00f, 1f);
+            Color whiteSpirit = new Color(0.92f, 1.00f, 0.98f, 1f);
+
+            // 1. Cập nhật dải hào quang khói linh hồn dọc tia ngắm
+            float pulseBeam = 0.82f + 0.18f * Mathf.Sin(t * 6.5f);
+            if (phantomMistAuraBeam != null)
+            {
+                phantomMistAuraBeam.positionCount = 2;
+                phantomMistAuraBeam.SetPosition(0, new Vector3(origin.x, drawY - 0.0002f, origin.z));
+                phantomMistAuraBeam.SetPosition(1, new Vector3(ghostPos.x, drawY - 0.0002f, ghostPos.z));
+                SetLineVertexColor(phantomMistAuraBeam, new Color(ectoMint.r, ectoMint.g, ectoMint.b, 0.46f * pulseBeam));
+                phantomMistAuraBeam.enabled = rayLen > 0.04f;
+            }
+            if (phantomMistNeonBeam != null)
+            {
+                phantomMistNeonBeam.positionCount = 2;
+                phantomMistNeonBeam.SetPosition(0, new Vector3(origin.x, drawY + 0.0002f, origin.z));
+                phantomMistNeonBeam.SetPosition(1, new Vector3(ghostPos.x, drawY + 0.0002f, ghostPos.z));
+                SetLineVertexColor(phantomMistNeonBeam, new Color(ghostIce.r, ghostIce.g, ghostIce.b, 0.78f * pulseBeam));
+                phantomMistNeonBeam.enabled = rayLen > 0.04f;
+            }
+
+            // 2. Xác định vị trí 2 Vòng Xoáy Xuyên Thấu Tím-Xanh dọc hành lang tia ngắm:
+            // Nếu có bi đối thủ bị pha ma nằm gần hành lang tia ngắm (perpDist < 0.22m), ưu tiên đặt vòng xoáy tại điểm chiếu của bi đó trên tia ngắm;
+            // nếu không, đặt cố định ở 30% và 64% chiều dài tia ngắm (khớp 100% bố cục 2 vòng xoáy trong Panel 1!).
+            float vDist0 = rayLen * 0.30f;
+            float vDist1 = rayLen * 0.64f;
+
+            var allBalls = ballManager != null ? ballManager.AllBalls : null;
+            if (allBalls != null && IgnoreBallPredicate != null && rayLen > 0.14f)
+            {
+                float found0 = -1f;
+                float found1 = -1f;
+                for (int i = 0; i < allBalls.Length; i++)
+                {
+                    var b = allBalls[i];
+                    if (b == null || b == cueBall || b.IsPocketed || !b.gameObject.activeInHierarchy) continue;
+                    if (!IgnoreBallPredicate(b)) continue;
+
+                    Vector3 toB = new Vector3(b.transform.position.x - origin.x, 0f, b.transform.position.z - origin.z);
+                    float proj = Vector3.Dot(toB, dir);
+                    if (proj <= ballRadius * 1.4f || proj >= rayLen - ballRadius * 1.2f) continue;
+                    float perpDist = Mathf.Sqrt(Mathf.Max(0f, toB.sqrMagnitude - proj * proj));
+                    if (perpDist <= 0.24f)
+                    {
+                        if (found0 < 0f || proj < found0)
+                        {
+                            found1 = found0;
+                            found0 = proj;
+                        }
+                        else if (found1 < 0f || proj < found1)
+                        {
+                            found1 = proj;
+                        }
+                    }
+                }
+                if (found0 > 0f && found1 > 0f && Mathf.Abs(found1 - found0) > 0.075f)
+                {
+                    vDist0 = found0;
+                    vDist1 = found1;
+                }
+                else if (found0 > 0f)
+                {
+                    if (found0 < rayLen * 0.5f)
+                    {
+                        vDist0 = found0;
+                        vDist1 = Mathf.Lerp(found0, rayLen, 0.58f);
+                    }
+                    else
+                    {
+                        vDist0 = found0 * 0.45f;
+                        vDist1 = found0;
+                    }
+                }
+            }
+
+            float[] vortexDists = { vDist0, vDist1 };
+            bool showVortex = rayLen > 0.16f;
+            for (int v = 0; v < PhantomVortexCount; v++)
+            {
+                var vQuad = phantomVortexQuads[v];
+                var vRing = phantomVortexInnerRings[v];
+                if (vQuad == null || vRing == null) continue;
+
+                if (!showVortex)
+                {
+                    vQuad.gameObject.SetActive(false);
+                    vRing.enabled = false;
+                    continue;
+                }
+
+                Vector3 vCenter = origin + dir * vortexDists[v];
+                float spinDir = (v == 0) ? 1f : -1f;
+                float scalePulse = 0.112f + 0.008f * Mathf.Sin(t * 5.2f + v * 1.8f);
+
+                vQuad.gameObject.SetActive(true);
+                vQuad.position = new Vector3(vCenter.x, drawY + 0.0012f, vCenter.z);
+                vQuad.rotation = Quaternion.Euler(90f, spinDir * t * 125f, 0f);
+                vQuad.localScale = new Vector3(scalePulse, scalePulse, 1f);
+
+                // Vòng tròn mảnh Tím-Xanh đồng tâm bên trong vòng xoáy
+                int segs = 28;
+                float innerR = scalePulse * 0.34f;
+                vRing.positionCount = segs;
+                for (int k = 0; k < segs; k++)
+                {
+                    float a = (k / (float)segs) * Mathf.PI * 2f;
+                    vRing.SetPosition(k, new Vector3(vCenter.x + Mathf.Cos(a) * innerR, drawY + 0.0016f, vCenter.z + Mathf.Sin(a) * innerR));
+                }
+                Color rc = Color.Lerp(phantomViolet, ectoMint, 0.5f + 0.5f * Mathf.Sin(t * 6f + v));
+                rc.a = 0.88f;
+                SetLineVertexColor(vRing, rc);
+                vRing.enabled = true;
+            }
+
+            // 3. Cập nhật 3 Cụm Mũi Tên Kép Linh Hồn (>>>) tại Vòng Xoáy 1, Vòng Xoáy 2 và ngay trước Bi Mục Tiêu (khớp 100% Panel 1!)
+            float[] groupBaseDists =
+            {
+                Mathf.Max(0.055f, vDist0 - 0.018f),
+                Mathf.Max(0.095f, vDist1 - 0.018f),
+                Mathf.Max(0.125f, rayLen - ballRadius * 1.35f)
+            };
+            float chevWing = ballRadius * 0.56f;
+            float chevBack = ballRadius * 0.46f;
+            float slideOffset = Mathf.Repeat(t * 0.85f, 1f) * 0.016f;
+
+            for (int g = 0; g < 3; g++)
+            {
+                for (int sub = 0; sub < 2; sub++)
+                {
+                    int idx = g * 2 + sub;
+                    var cLr = phantomChevrons[idx];
+                    if (cLr == null) continue;
+
+                    if (rayLen < 0.14f)
+                    {
+                        cLr.enabled = false;
+                        continue;
+                    }
+
+                    float d = Mathf.Clamp(groupBaseDists[g] + sub * 0.022f + slideOffset, 0.045f, rayLen - 0.015f);
+                    Vector3 tip = origin + dir * d;
+                    Vector3 wL = tip - dir * chevBack + perp * chevWing;
+                    Vector3 wR = tip - dir * chevBack - perp * chevWing;
+
+                    float yChev = drawY + 0.0020f;
+                    cLr.positionCount = 3;
+                    cLr.SetPosition(0, new Vector3(wL.x, yChev, wL.z));
+                    cLr.SetPosition(1, new Vector3(tip.x, yChev, tip.z));
+                    cLr.SetPosition(2, new Vector3(wR.x, yChev, wR.z));
+
+                    Color cCol = (sub == 1) ? whiteSpirit : ectoMint;
+                    cCol.a = (sub == 1) ? 0.98f : 0.82f;
+                    SetLineVertexColor(cLr, cCol);
+                    cLr.enabled = true;
+                }
+            }
+
+            // 4. Vòng Khóa Linh Hồn Xanh Ngọc dưới chân Bi Mục Tiêu (#3 Đỏ trong Panel 1)
+            if (targetBall != null && phantomTargetHaloRing != null && phantomTargetInnerRing != null)
+            {
+                Vector3 tPos = targetBall.transform.position;
+                float rOuter = ballRadius * (1.62f + 0.06f * Mathf.Sin(t * 7f));
+                float rInner = ballRadius * 1.24f;
+                int segs = 36;
+                phantomTargetHaloRing.positionCount = segs;
+                phantomTargetInnerRing.positionCount = 32;
+
+                for (int k = 0; k < segs; k++)
+                {
+                    float a = (k / (float)segs) * Mathf.PI * 2f;
+                    phantomTargetHaloRing.SetPosition(k, new Vector3(tPos.x + Mathf.Cos(a) * rOuter, drawY + 0.0014f, tPos.z + Mathf.Sin(a) * rOuter));
+                }
+                for (int k = 0; k < 32; k++)
+                {
+                    float a = (k / 32f) * Mathf.PI * 2f;
+                    phantomTargetInnerRing.SetPosition(k, new Vector3(tPos.x + Mathf.Cos(a) * rInner, drawY + 0.0018f, tPos.z + Mathf.Sin(a) * rInner));
+                }
+
+                SetLineVertexColor(phantomTargetHaloRing, new Color(ectoMint.r, ectoMint.g, ectoMint.b, 0.92f));
+                SetLineVertexColor(phantomTargetInnerRing, new Color(whiteSpirit.r, whiteSpirit.g, whiteSpirit.b, 0.78f));
+                phantomTargetHaloRing.enabled = true;
+                phantomTargetInnerRing.enabled = true;
+            }
+            else
+            {
+                if (phantomTargetHaloRing != null) phantomTargetHaloRing.enabled = false;
+                if (phantomTargetInnerRing != null) phantomTargetInnerRing.enabled = false;
+            }
         }
 
         // =====================================================================
