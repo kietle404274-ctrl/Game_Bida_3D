@@ -122,10 +122,37 @@ namespace Game.Billiards.UI
 
             EnsureSpritesLoaded();
 
+            // Tái sử dụng lại con đã lưu sẵn trong Scene (tránh nhân đôi LogoArtwork đè Việt + Anh khi Awake chạy!)
+            Transform existingAura = null;
+            Transform existingLogo = null;
+            for (int i = transform.childCount - 1; i >= 0; i--)
+            {
+                Transform child = transform.GetChild(i);
+                if (child.name == "ClashCoreAura")
+                {
+                    if (existingAura == null) existingAura = child;
+                    else DestroyExtraChild(child.gameObject);
+                }
+                else if (child.name == "LogoArtwork")
+                {
+                    if (existingLogo == null) existingLogo = child;
+                    else DestroyExtraChild(child.gameObject);
+                }
+            }
+
             // 1. Quầng sáng nhịp thở Hoàng Kim nhẹ phía sau tâm Bi 8 & 2 cây cơ chéo
-            GameObject auraGo = new GameObject("ClashCoreAura", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            auraGo.layer = gameObject.layer;
-            auraGo.transform.SetParent(transform, false);
+            GameObject auraGo;
+            if (existingAura != null)
+            {
+                auraGo = existingAura.gameObject;
+                auraGo.SetActive(true);
+            }
+            else
+            {
+                auraGo = new GameObject("ClashCoreAura", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                auraGo.layer = gameObject.layer;
+                auraGo.transform.SetParent(transform, false);
+            }
             coreAuraRt = auraGo.GetComponent<RectTransform>();
             coreAuraRt.anchorMin = new Vector2(573f / NativeWidth, 1f - (114f / NativeHeight));
             coreAuraRt.anchorMax = new Vector2(573f / NativeWidth, 1f - (114f / NativeHeight));
@@ -133,24 +160,41 @@ namespace Game.Billiards.UI
             coreAuraRt.anchoredPosition = Vector2.zero;
             coreAuraRt.sizeDelta = new Vector2(150f, 150f);
 
-            coreAuraImage = auraGo.GetComponent<Image>();
+            coreAuraImage = auraGo.GetComponent<Image>() ?? auraGo.AddComponent<Image>();
             coreAuraImage.sprite = AvatarLibrary.DotSprite;
             coreAuraImage.color = new Color(1f, 0.80f, 0.32f, 0.14f);
             coreAuraImage.raycastTarget = false;
 
             // 2. Lớp ảnh Logo 2x Supersampled RGBA (Mẫu Cơ 2A 3D Chân Thực, không phụ đề dưới)
-            GameObject imgGo = new GameObject("LogoArtwork", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            imgGo.layer = gameObject.layer;
-            imgGo.transform.SetParent(transform, false);
+            GameObject imgGo;
+            if (existingLogo != null)
+            {
+                imgGo = existingLogo.gameObject;
+                imgGo.SetActive(true);
+            }
+            else
+            {
+                imgGo = new GameObject("LogoArtwork", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                imgGo.layer = gameObject.layer;
+                imgGo.transform.SetParent(transform, false);
+            }
             RectTransform imgRt = imgGo.GetComponent<RectTransform>();
             imgRt.anchorMin = Vector2.zero;
             imgRt.anchorMax = Vector2.one;
             imgRt.offsetMin = Vector2.zero;
             imgRt.offsetMax = Vector2.zero;
 
-            logoImage = imgGo.GetComponent<Image>();
+            logoImage = imgGo.GetComponent<Image>() ?? imgGo.AddComponent<Image>();
             logoImage.preserveAspect = true;
             logoImage.raycastTarget = false;
+        }
+
+        private static void DestroyExtraChild(GameObject go)
+        {
+            if (go == null) return;
+            go.SetActive(false);
+            if (Application.isPlaying) Destroy(go);
+            else DestroyImmediate(go);
         }
 
         public void RefreshLocalization()
