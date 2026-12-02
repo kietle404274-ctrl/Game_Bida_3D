@@ -18,6 +18,9 @@ namespace Game.Billiards.UI
         [SerializeField] private float dotRange = 0.85f;
 
         private RectTransform rect;
+        private Text spinTitleText;
+        private Text popupTitleText;
+        private Text popupHintText;
         private bool pointerInside;
         private bool dragging;
 
@@ -28,6 +31,54 @@ namespace Game.Billiards.UI
         {
             rect = (RectTransform)transform;
             if (selector == null) selector = FindObjectOfType<CueBallContactSelector>();
+            CacheSiblingLocalizedLabels();
+        }
+
+        private void CacheSiblingLocalizedLabels()
+        {
+            Transform parent = transform.parent;
+            if (parent == null) return;
+            if (spinTitleText == null)
+            {
+                var tr = parent.Find("SpinTitle");
+                if (tr != null) spinTitleText = tr.GetComponent<Text>();
+            }
+            if (popupTitleText == null)
+            {
+                var tr = parent.Find("PopupTitle");
+                if (tr != null) popupTitleText = tr.GetComponent<Text>();
+            }
+            if (popupHintText == null)
+            {
+                var tr = parent.Find("PopupHint");
+                if (tr != null) popupHintText = tr.GetComponent<Text>();
+            }
+        }
+
+        private void RefreshLocalizedLabels()
+        {
+            CacheSiblingLocalizedLabels();
+            if (spinTitleText != null)
+            {
+                spinTitleText.text = LocalizationManager.Get("spin_title");
+                spinTitleText.resizeTextForBestFit = true;
+                spinTitleText.resizeTextMinSize = 9;
+                spinTitleText.resizeTextMaxSize = 14;
+            }
+            if (popupTitleText != null)
+            {
+                popupTitleText.text = LocalizationManager.Get("spin_popup_title");
+                popupTitleText.resizeTextForBestFit = true;
+                popupTitleText.resizeTextMinSize = 14;
+                popupTitleText.resizeTextMaxSize = 26;
+            }
+            if (popupHintText != null)
+            {
+                popupHintText.text = LocalizationManager.Get("spin_popup_hint");
+                popupHintText.resizeTextForBestFit = true;
+                popupHintText.resizeTextMinSize = 10;
+                popupHintText.resizeTextMaxSize = 16;
+            }
         }
 
         private void OnEnable()
@@ -35,6 +86,7 @@ namespace Game.Billiards.UI
             if (selector == null) selector = FindObjectOfType<CueBallContactSelector>();
             LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
             LocalizationManager.OnLanguageChanged += HandleLanguageChanged;
+            RefreshLocalizedLabels();
             if (selector != null)
             {
                 selector.OnContactPointChanged -= Refresh;
@@ -60,6 +112,7 @@ namespace Game.Billiards.UI
 
         private void HandleLanguageChanged()
         {
+            RefreshLocalizedLabels();
             if (selector != null) Refresh(selector.CurrentContact);
         }
 

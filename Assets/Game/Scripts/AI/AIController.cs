@@ -356,31 +356,14 @@ namespace Game.Billiards.AI
                     }
                 }
 
-                // 4. Tuyệt đối KHÔNG DÙNG SAFETY SHOT (Chế độ Full Công):
-                // Nếu có bất kỳ cửa ăn bi nào (Ăn thẳng, Combo, Bắn băng) -> AI sẽ luôn tấn công dồn dập!
-                // Chỉ khi bị giấu bi hoàn toàn (0 cửa ăn) -> Mới dùng Kick Shot 1 băng để cứu bóng hợp lệ
-                ShotCandidate kickCandidate = null;
-                if (allCandidates.Count == 0 && currentProfile != null && currentProfile.allowKickShots)
-                {
-                    kickCandidate = KickShotPlanner.FindBestKickShot(
-                        cuePos,
-                        matchStateManager.State,
-                        ballManager,
-                        tableWrapper,
-                        currentProfile
-                    );
-                    if (kickCandidate != null)
-                    {
-                        allCandidates.Add(kickCandidate);
-                    }
-                }
-
+                // 4. Chọn phương án tấn công tốt nhất (Ăn thẳng, Combo, Bắn băng).
+                // Nếu không có cửa ăn nào (allCandidates.Count == 0), chuyển sang GenerateFallbackShot thông minh:
+                // ưu tiên chạm thẳng bi hợp lệ có đường thoáng (đủ lực chạm băng), nếu bị giấu bi hoàn toàn mới dùng Kick 1 băng.
                 chosenCandidate = UtilityEvaluator.SelectBestCandidate(allCandidates, currentProfile);
 
-                // Fallback nếu không tìm được ứng viên nào hợp lệ
                 if (chosenCandidate == null)
                 {
-                    chosenCandidate = kickCandidate ?? GenerateFallbackShot(cuePos);
+                    chosenCandidate = GenerateFallbackShot(cuePos);
                 }
 
                 if (chosenCandidate != null)
@@ -535,48 +518,131 @@ namespace Game.Billiards.AI
 
         private ShotCandidate GenerateFallbackShot(Vector3 cuePos)
         {
-            // 1. Thử tìm cú đánh kick shot qua băng chạm bi hợp lệ
-            if (currentProfile != null && currentProfile.allowKickShots && matchStateManager != null && ballManager != null && tableWrapper != null)
-            {
-                var kick = KickShotPlanner.FindBestKickShot(cuePos, matchStateManager.State, ballManager, tableWrapper, currentProfile);
-                if (kick != null) return kick;
-            }
-
-            // 2. Tìm bi hợp lệ gần nhất để ngắm trực diện với lực nhỏ (0.22) tránh văng bi và bảo đảm chạm luật
-            int bestTarget = -1;
-            Vector3 bestAimDir = Vector3.forward;
+            // 1. Ưu tiên tìm bi hợp lệ CÓ ĐƯỜNG NHÌN THẲNG THÔNG THOÁNG (kể cả chạm má trái/phải)
+            //    để đánh dứt khoát đủ lực chạm băng hợp luật WPA, tuyệt đối tránh đâm xuyên qua bi cản hoặc đánh quá nhẹ 0.22!
             if (matchStateManager != null && ballManager != null)
             {
                 var legalBalls = TableStateAnalyzer.GetLegalTargetBalls(matchStateManager.State, ballManager);
-                float closestDistSq = float.MaxValue;
+                float[] lateralOffsets = { 0f, -0.55f, 0.55f, -1.05f, 1.05f, -1.45f, 1.45f };
+
+                int bestClearTarget = -1;
+                Vector3 bestClearDir = Vector3.forward;
+                float bestClearScore = -1f;
+                float bestClearDist = 0.6f;
+
+                int leastBlockedTarget = -1;
+                Vector3 leastBlockedDir = Vector3.forward;
+                float leastBlockedMinDist = -1f;
+                float leastBlockedDist = 0.6f;
 
                 foreach (int bNum in legalBalls)
                 {
                     var b = ballManager.GetBall(bNum);
-                    if (b == null || b.IsPocketed) continue;
+                    if (b == null || b.IsPocketed || !b.gameObject.activeInHierarchy) continue;
 
-                    Vector3 diff = b.transform.position - cuePos;
-                    diff.y = 0f;
-                    float distSq = diff.sqrMagnitude;
-                    if (distSq < closestDistSq && distSq > 0.001f)
+                    Vector3 targetPos = b.transform.position;
+                    Vector3 toBall = targetPos - cuePos;
+                    toBall.y = 0f;
+                    float dist = toBall.magnitude;
+                    if (dist < 0.02f) continue;
+
+                    Vector3 baseDir = toBall / dist;
+                    Vector3 perp = new Vector3(-baseDir.z, 0f, baseDir.x);
+                    int[] ignored = new int[] { 0, bNum };
+
+                    // Ghi nhận phương án dự phòng ít bị chắn nhất phòng trường hợp bị snooker tuyệt đối
+                    PathClearanceChecker.IsSegmentClear(cuePos, targetPos, PathClearanceChecker.MIN_CLEARANCE_RADIUS, ignored, ballManager, out float centerMinDist);
+                    if (centerMinDist > leastBlockedMinDist)
                     {
-                        closestDistSq = distSq;
-                        bestAimDir = diff.normalized;
-                        bestTarget = bNum;
+                        leastBlockedMinDist = centerMinDist;
+                        leastBlockedTarget = bNum;
+                        leastBlockedDir = baseDir;
+                        leastBlockedDist = dist;
                     }
+
+                    for (int o = 0; o < lateralOffsets.Length; o++)
+                    {
+                        float offsetR = lateralOffsets[o] * PathClearanceChecker.BALL_RADIUS;
+                        Vector3 aimPoint = targetPos + perp * offsetR;
+                        Vector3 toAim = aimPoint - cuePos;
+                        toAim.y = 0f;
+                        float aimDist = toAim.magnitude;
+                        if (aimDist < 0.02f) continue;
+
+                        Vector3 aimDir = toAim / aimDist;
+                        // Tính điểm chạm bi cái (lùi 1 chút trước mặt bi mục tiêu) để kiểm tra hành lang không đụng bi cản
+                        Vector3 checkEnd = aimPoint - aimDir * PathClearanceChecker.BALL_RADIUS;
+                        if (!PathClearanceChecker.IsSegmentClear(cuePos, checkEnd, PathClearanceChecker.MIN_CLEARANCE_RADIUS * 1.02f, ignored, ballManager, out float clearanceDist))
+                            continue;
+
+                        // Điểm ưu tiên: chạm mặt dày (offset nhỏ) + thoáng + cự ly gần
+                        float fullnessScore = 1f - Mathf.Abs(lateralOffsets[o]) / 1.8f;
+                        float distScore = Mathf.Clamp01(1f - dist / 2.2f);
+                        float clearBonus = Mathf.Clamp01(clearanceDist / (4f * PathClearanceChecker.BALL_RADIUS));
+                        float totalScore = fullnessScore * 0.50f + distScore * 0.30f + clearBonus * 0.20f;
+
+                        if (totalScore > bestClearScore)
+                        {
+                            bestClearScore = totalScore;
+                            bestClearTarget = bNum;
+                            bestClearDir = aimDir;
+                            bestClearDist = dist;
+                        }
+                    }
+                }
+
+                if (bestClearTarget >= 0)
+                {
+                    // Lực đủ mạnh (0.34 - 0.56) để sau va chạm bi mục tiêu hoặc bi cái chạm băng hợp lệ WPA
+                    float safePower = Mathf.Clamp(0.32f + bestClearDist * 0.14f, 0.34f, 0.56f);
+                    return new ShotCandidate
+                    {
+                        shotType = AIShotType.Safety,
+                        targetBallNumber = bestClearTarget,
+                        targetPocketId = -1,
+                        aimDirection = bestClearDir,
+                        estimatedPower01 = safePower,
+                        estimatedSpin = Vector2.zero,
+                        isSafety = true,
+                        finalUtilityScore = 0.25f
+                    };
+                }
+
+                // 2. Bị giấu bi hoàn toàn (không có đường thẳng nào thoáng): thử cú Kick Shot 1 băng chuẩn vật lý
+                if (currentProfile != null && currentProfile.allowKickShots && tableWrapper != null)
+                {
+                    var kick = KickShotPlanner.FindBestKickShot(cuePos, matchStateManager.State, ballManager, tableWrapper, currentProfile);
+                    if (kick != null) return kick;
+                }
+
+                // 3. Phương án cuối cùng khi bị snooker tuyệt đối (0 đường thẳng & 0 đường 1 băng)
+                if (leastBlockedTarget >= 0)
+                {
+                    float rescuePower = Mathf.Clamp(0.36f + leastBlockedDist * 0.10f, 0.36f, 0.52f);
+                    return new ShotCandidate
+                    {
+                        shotType = AIShotType.Safety,
+                        targetBallNumber = leastBlockedTarget,
+                        targetPocketId = -1,
+                        aimDirection = leastBlockedDir,
+                        estimatedPower01 = rescuePower,
+                        estimatedSpin = Vector2.zero,
+                        isSafety = true,
+                        finalUtilityScore = 0.15f
+                    };
                 }
             }
 
             return new ShotCandidate
             {
                 shotType = AIShotType.Safety,
-                targetBallNumber = bestTarget,
+                targetBallNumber = -1,
                 targetPocketId = -1,
-                aimDirection = bestAimDir,
-                estimatedPower01 = 0.22f,
+                aimDirection = Vector3.forward,
+                estimatedPower01 = 0.36f,
                 estimatedSpin = Vector2.zero,
                 isSafety = true,
-                finalUtilityScore = 0.15f
+                finalUtilityScore = 0.10f
             };
         }
     }

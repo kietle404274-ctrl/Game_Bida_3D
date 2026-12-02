@@ -46,6 +46,8 @@ namespace Game.Billiards.Skills
         private static Texture2D oracleRuneTex;
         private static Material oracleScratchRuneMat;
         private static Texture2D oracleScratchRuneTex;
+        private static Material oracleNearMissRuneMat;
+        private static Texture2D oracleNearMissRuneTex;
         private static Material gwBaseNebulaMat;
         private static Material gwInnerSwirlMat;
         private static Material gwRunicRimMat;
@@ -1238,8 +1240,8 @@ namespace Game.Billiards.Skills
             };
 
             var pixels = new Color32[size * size];
-            Color emerald = new Color(0.14f, 1.0f, 0.66f, 1f);
-            Color gold = new Color(1.0f, 0.85f, 0.30f, 1f);
+            Color emerald = new Color(0.12f, 0.98f, 0.44f, 1f);
+            Color gold = new Color(1.0f, 0.85f, 0.24f, 1f);
 
             for (int y = 0; y < size; y++)
             {
@@ -1443,6 +1445,116 @@ namespace Game.Billiards.Skills
             oracleScratchRuneMat.SetInt("_ZWrite", 0);
             oracleScratchRuneMat.renderQueue = 3015;
             return oracleScratchRuneMat;
+        }
+
+        /// <summary>
+        /// Vật liệu &amp; Texture2D (256x256) Vòng Pháp Trận Cổ Ngữ CAM HỔ PHÁCH THUẦN (Pure Amber Near-Miss Rune Circle)
+        /// hiển thị trên miệng lỗ khi bi mục tiêu có thể vào nhưng sát mép dễ trượt (Near-Miss / Risky),
+        /// hoàn toàn không pha sắc xanh lục/xanh dương để phân biệt tức thì với trạng thái Khóa Lỗ Chắc Chắn (Xanh Lá – Vàng).
+        /// </summary>
+        public static Material GetOracleNearMissRuneCircleMaterial()
+        {
+            if (oracleNearMissRuneMat != null) return oracleNearMissRuneMat;
+            const int size = 256;
+            oracleNearMissRuneTex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "OracleNearMissRuneCircleTex",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color32[size * size];
+            Color pureAmber = new Color(1.0f, 0.54f, 0.06f, 1f);
+            Color warmGold = new Color(1.0f, 0.82f, 0.28f, 1f);
+
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y / (float)(size - 1)) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x / (float)(size - 1)) * 2f - 1f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    if (r > 0.98f || r < 0.48f)
+                    {
+                        pixels[y * size + x] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    float ang = Mathf.Atan2(ny, nx);
+                    if (ang < 0f) ang += Mathf.PI * 2f;
+
+                    float alpha = 0f;
+                    Color c = pureAmber;
+
+                    if (Mathf.Abs(r - 0.92f) < 0.022f || Mathf.Abs(r - 0.66f) < 0.022f)
+                    {
+                        alpha = 0.95f;
+                        c = pureAmber;
+                    }
+                    else if (Mathf.Abs(r - 0.86f) < 0.015f || Mathf.Abs(r - 0.72f) < 0.015f)
+                    {
+                        alpha = 0.90f;
+                        c = warmGold;
+                    }
+                    else if (r > 0.73f && r < 0.85f)
+                    {
+                        float cell = (ang / (Mathf.PI * 2f)) * 24f;
+                        int cellIdx = Mathf.FloorToInt(cell);
+                        float uCell = cell - cellIdx;
+                        float vCell = (r - 0.73f) / 0.12f;
+
+                        bool glyphStroke = false;
+                        if (uCell > 0.18f && uCell < 0.82f && vCell > 0.15f && vCell < 0.85f)
+                        {
+                            bool vBar1 = Mathf.Abs(uCell - 0.32f) < 0.08f;
+                            bool vBar2 = (cellIdx % 2 == 0) && Mathf.Abs(uCell - 0.68f) < 0.08f;
+                            bool hBarTop = Mathf.Abs(vCell - 0.75f) < 0.10f;
+                            bool hBarMid = (cellIdx % 3 != 0) && Mathf.Abs(vCell - 0.48f) < 0.09f;
+                            bool diag = (cellIdx % 2 == 1) && Mathf.Abs((uCell - 0.25f) - (vCell - 0.20f) * 0.8f) < 0.09f;
+                            glyphStroke = vBar1 || vBar2 || hBarTop || hBarMid || diag;
+                        }
+
+                        if (glyphStroke)
+                        {
+                            c = (cellIdx % 2 == 0) ? warmGold : pureAmber;
+                            alpha = 0.92f;
+                        }
+                        else
+                        {
+                            c = pureAmber;
+                            alpha = 0.18f;
+                        }
+                    }
+                    else if (r >= 0.50f && r < 0.65f)
+                    {
+                        float swirl = Mathf.Sin(ang * 6f - r * 18f);
+                        if (swirl > 0.25f)
+                        {
+                            c = Color.Lerp(pureAmber, warmGold, (swirl - 0.25f) / 0.75f);
+                            alpha = (swirl - 0.25f) * 0.65f;
+                        }
+                    }
+
+                    c.a = Mathf.Clamp01(alpha);
+                    pixels[y * size + x] = c;
+                }
+            }
+
+            oracleNearMissRuneTex.SetPixels32(pixels);
+            oracleNearMissRuneTex.Apply(false, false);
+
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader == null) shader = Shader.Find("Particles/Standard Unlit");
+            oracleNearMissRuneMat = new Material(shader)
+            {
+                name = "OracleNearMissRuneCircleMat",
+                mainTexture = oracleNearMissRuneTex,
+                color = Color.white
+            };
+            if (oracleNearMissRuneMat.HasProperty("_MainTex")) oracleNearMissRuneMat.SetTexture("_MainTex", oracleNearMissRuneTex);
+            oracleNearMissRuneMat.SetInt("_ZWrite", 0);
+            oracleNearMissRuneMat.renderQueue = 3015;
+            return oracleNearMissRuneMat;
         }
 
         /// <summary>
@@ -2044,6 +2156,7 @@ namespace Game.Billiards.Skills
             GetPerforatedBrakeRotorMaterial();
             GetOracleRuneCircleMaterial();
             GetOracleScratchRuneCircleMaterial();
+            GetOracleNearMissRuneCircleMaterial();
             OracleEyeRaysSprite();
             OracleEyeFillSprite();
             OracleEyeOutlineSprite();

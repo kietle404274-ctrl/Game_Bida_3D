@@ -67,8 +67,8 @@ namespace Game.Billiards.AI
 
                 // Thêm sai số lực
                 float powerNoise = UnityEngine.Random.Range(-profile.powerNoiseFraction, profile.powerNoiseFraction);
-                float maxAllowed = (targetPocketId >= 0) ? 0.70f : 1.0f;
-                finalPower = Mathf.Clamp(finalPower + powerNoise, 0.08f, maxAllowed);
+                float maxAllowed = (targetPocketId >= 0) ? 0.82f : 1.0f;
+                finalPower = Mathf.Clamp(finalPower + powerNoise, 0.14f, maxAllowed);
             }
 
             int calledBall = (isSafety || isLegalBreak || targetPocketId < 0) ? -1 : targetBallNumber;

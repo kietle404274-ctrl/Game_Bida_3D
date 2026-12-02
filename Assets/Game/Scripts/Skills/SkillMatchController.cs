@@ -234,6 +234,7 @@ namespace Game.Billiards.Skills
 
             PocketDetector.SkillPocketBlocked = IsPocketBlocked;
             PocketDetector.SkillCaptureBonus = PocketCaptureBonus;
+            EightBallPocketPredictor.CollectGravityWells = FillActiveGravityWells;
             TurnManager.ShotResultFilter = FilterShotResult;
             UI.AimGuide.IgnoreBallPredicate = ShouldCueIgnoreBall;
 
@@ -266,6 +267,7 @@ namespace Game.Billiards.Skills
             if (Instance == this) Instance = null;
             PocketDetector.SkillPocketBlocked = null;
             PocketDetector.SkillCaptureBonus = null;
+            EightBallPocketPredictor.CollectGravityWells = null;
             TurnManager.ShotResultFilter = null;
             UI.AimGuide.IgnoreBallPredicate = null;
             UI.AimGuide.OracleActive = false;
@@ -1319,6 +1321,19 @@ namespace Game.Billiards.Skills
         {
             if (armedBuff == SkillId.MagneticPocket && shotInFlight && ball != null && !ball.IsCueBall) return 0.012f;
             return 0f;
+        }
+
+        private void FillActiveGravityWells(List<EightBallPocketPredictor.GravityWellZone> outZones)
+        {
+            if (outZones == null || traps == null) return;
+            for (int i = 0; i < traps.Count; i++)
+            {
+                var t = traps[i];
+                if (t.Skill == SkillId.GravityWell)
+                {
+                    outZones.Add(new EightBallPocketPredictor.GravityWellZone { Center = t.Center, Radius = GravityRadius });
+                }
+            }
         }
 
         // ---------------- Bẫy Trọng Trường (Hố Đen Thiên Hà & Vành Cổ Ngữ 1024x1024 Chuẩn Ảnh Mẫu) ----------------

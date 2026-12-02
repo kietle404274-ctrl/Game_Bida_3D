@@ -11,6 +11,54 @@ namespace Game.Billiards.AI
     {
         public const float BALL_RADIUS = 0.02855f;
         public const float BALL_DIAMETER = 2f * BALL_RADIUS; // 0.0571m
+        private const float MAX_LAUNCH_SPEED = 1.0f / 0.17f; // ~5.882 m/s (MaxShotImpulse / BallMass)
+        private const float ROLLING_DECEL = 0.015f * 9.81f;  // ~0.14715 m/s^2 (DefaultPhysicsConfig.RollingResistance * g)
+        private const float BALL_RESTITUTION_TRANSFER = 0.975f; // 0.5 * (1 + 0.95)
+        private const float MAX_CONTACT_OFFSET = 0.6f;
+
+        /// <summary>
+        /// Tính lực bắn tối ưu (0..1) theo năng lượng vật lý thực tế của bàn bida:
+        /// - Đủ vận tốc cho bi mục tiêu đi hết quãng đường tới lỗ và rơi êm vào lòng lỗ (không dừng hụt sát miệng lỗ).
+        /// - Bù đúng cos(góc cắt) cho cả bi gần lỗ lẫn bi xa.
+        /// - Bù hao tốc do ma sát trượt pha đầu (sliding -> rolling), xoáy trô/cù-lê và offsetSpeedLoss của ShotExecutor.
+        /// </summary>
+        public static float ComputeRequiredPotPower(
+            float distCueToGhost,
+            float distTargetToPocket,
+            float cutCos,
+            Vector2 spin,
+            float minPower = 0.18f,
+            float maxPower = 0.78f)
+        {
+            float arriveSpeed = (distTargetToPocket < 0.25f)
+                ? 0.48f
+                : Mathf.Lerp(0.56f, 0.80f, Mathf.Clamp01((distTargetToPocket - 0.25f) / 1.35f));
+
+            // Vận tốc bi mục tiêu cần nhận ngay sau va chạm
+            float vTargetNeeded = Mathf.Sqrt(arriveSpeed * arriveSpeed + 2f * ROLLING_DECEL * Mathf.Max(0f, distTargetToPocket));
+
+            // Quy ngược vận tốc bi cái ngay trước điểm chạm theo đúng góc cắt
+            float effectiveCos = Mathf.Clamp(cutCos, 0.28f, 1f);
+            float vCueAtHit = vTargetNeeded / (BALL_RESTITUTION_TRANSFER * effectiveCos);
+
+            // Hao tốc trong pha trượt đầu tiên (center ball -> 5/7 v0; backspin kéo hãm mạnh hơn; topspin giữ tốc tốt hơn)
+            Vector2 clampedSpin = Vector2.ClampMagnitude(spin, 1f);
+            float by = clampedSpin.y * MAX_CONTACT_OFFSET;
+            float pureRollRatio = Mathf.Clamp((5f + 5f * by) / 7f, 0.44f, 0.98f);
+            float slideFactor = Mathf.Clamp01(distCueToGhost / 0.55f);
+            float speedRetention = Mathf.Lerp(1f, pureRollRatio, slideFactor * 0.85f);
+
+            float vCueBeforeSlide = vCueAtHit / Mathf.Max(0.42f, speedRetention);
+            float vLaunchNeeded = Mathf.Sqrt(vCueBeforeSlide * vCueBeforeSlide + 2f * ROLLING_DECEL * Mathf.Max(0f, distCueToGhost));
+
+            // Bù hao tốc do đánh lệch tâm trong ShotExecutor (launchVelocity /= 1 + b^2)
+            float bSqr = (clampedSpin * MAX_CONTACT_OFFSET).sqrMagnitude;
+            vLaunchNeeded *= (1f + bSqr);
+
+            // Hệ số an toàn 1.12x để tránh trường hợp bi dừng mấp mé miệng lỗ
+            float power = (vLaunchNeeded * 1.12f) / MAX_LAUNCH_SPEED;
+            return Mathf.Clamp(power, minPower, maxPower);
+        }
 
         public static List<ShotCandidate> GenerateAllPotCandidates(
             Vector3 cueBallPos, 
@@ -47,17 +95,23 @@ namespace Game.Billiards.AI
                         // Giúp AI chủ động chọn spin và lực để điều bi cái vào vị trí tối ưu cho bi tiếp theo
                         if (profile != null && profile.difficulty == AIDifficulty.Hard && profile.usePositionPlay && candidate.potFeasibility >= 0.20f)
                         {
+                            float cutCos = Mathf.Cos(candidate.cutAngleDegrees * Mathf.Deg2Rad);
+
                             // 1. Biến thể Follow (Cu-lê / Topspin): Bi cái cuộn tới trước sau va chạm
                             ShotCandidate followCandidate = candidate.Clone();
                             followCandidate.estimatedSpin = new Vector2(0f, 0.50f);
-                            followCandidate.estimatedPower01 = Mathf.Clamp(candidate.estimatedPower01 * 1.15f, 0.15f, 0.75f);
+                            followCandidate.estimatedPower01 = ComputeRequiredPotPower(
+                                candidate.cueToGhostDistance, candidate.targetToPocketDistance, cutCos,
+                                followCandidate.estimatedSpin, 0.20f, 0.78f);
                             followCandidate.cueBallPositionScore = PositionPlayPredictor.EvaluatePositionQuality(followCandidate, state, ballManager, tableWrapper);
                             candidates.Add(followCandidate);
 
                             // 2. Biến thể Draw (Trô / Backspin): Bi cái giật lùi về sau va chạm
                             ShotCandidate drawCandidate = candidate.Clone();
                             drawCandidate.estimatedSpin = new Vector2(0f, -0.65f);
-                            drawCandidate.estimatedPower01 = Mathf.Clamp(candidate.estimatedPower01 * 1.25f, 0.18f, 0.85f);
+                            drawCandidate.estimatedPower01 = ComputeRequiredPotPower(
+                                candidate.cueToGhostDistance, candidate.targetToPocketDistance, cutCos,
+                                drawCandidate.estimatedSpin, 0.24f, 0.80f);
                             drawCandidate.cueBallPositionScore = PositionPlayPredictor.EvaluatePositionQuality(drawCandidate, state, ballManager, tableWrapper);
                             candidates.Add(drawCandidate);
                         }
@@ -138,26 +192,7 @@ namespace Game.Billiards.AI
                 return null; // Bị bi khác chặn đường vào lỗ
             }
 
-            // 5. Ước tính lực đánh (Power 0..1) thông minh, kiểm soát chống quá lực văng bi:
-            // Kẹp hệ số bù góc tối đa 1.45 để tránh nhân lực lên quá đà khi góc cắt lớn
-            float angleComp = Mathf.Clamp(1f / Mathf.Max(0.40f, dot), 1.0f, 1.45f);
-            
-            // Lực đánh: Bi mớm lỗ (< 0.25m) dùng lực êm dịu cực chuẩn (0.12 - 0.25) để bi rơi tọt vào lỗ
-            float estimatedPower;
-            if (distTargetToPocket < 0.25f)
-            {
-                estimatedPower = Mathf.Clamp(0.11f + distCueToGhost * 0.11f, 0.12f, 0.32f);
-            }
-            else if (distTargetToPocket < 0.45f)
-            {
-                estimatedPower = Mathf.Clamp(0.14f + (distCueToGhost * 0.12f + distTargetToPocket * 0.14f) * angleComp, 0.14f, 0.45f);
-            }
-            else
-            {
-                estimatedPower = Mathf.Clamp(0.16f + (distCueToGhost * 0.13f + distTargetToPocket * 0.18f) * angleComp, 0.16f, 0.65f);
-            }
-
-            // 6. Tính toán các thành phần điểm hình học - ĐẶC BIỆT ƯU TIÊN BI GẦN LỖ:
+            // 5. Tính toán các thành phần điểm hình học - ĐẶC BIỆT ƯU TIÊN BI GẦN LỖ:
             // Điểm khoảng cách từ bi mục tiêu tới lỗ (Pocket Proximity Score):
             // Bi mớm lỗ (< 22cm) điểm tuyệt đối 1.0; bi gần lỗ (< 45cm) điểm 0.85 - 0.95
             float pocketDistScore = Mathf.Clamp01(1f - (distTargetToPocket / 1.35f));
@@ -191,7 +226,7 @@ namespace Game.Billiards.AI
 
             float foulRisk = EvaluateScratchRisk(ghostPos, cueTangentDir, table);
 
-            // Tự động tính Ép-phê (Smart Spin) để hãm bi hoặc né lỗ
+            // Tự động tính Ép-phê (Smart Spin) TRƯỚC khi tính lực để lực bắn bù chính xác hao tốc do xoáy trô/lệch tâm
             Vector2 smartSpin = Vector2.zero;
             if (profile != null && profile.allowSmartSpin)
             {
@@ -205,6 +240,15 @@ namespace Game.Billiards.AI
                     smartSpin = new Vector2(0f, -0.55f); // Trô mạnh hãm đà văng vào lỗ
                 }
             }
+
+            // 6. Tính lực đánh (Power 0..1) theo năng lượng vật lý thực tế (đủ lực vào lỗ ở mọi góc cắt & có bù xoáy)
+            float estimatedPower = ComputeRequiredPotPower(
+                distCueToGhost,
+                distTargetToPocket,
+                dot,
+                smartSpin,
+                minPower: (distTargetToPocket < 0.25f && cutAngleDeg < 30f) ? 0.17f : 0.20f,
+                maxPower: 0.78f);
 
             // Khả thi ăn bi (Pot Feasibility):
             // Bi gần lỗ (pocketDistScore cao) + góc không quá gắt + thoáng -> Khả thi ăn cực cao
@@ -342,7 +386,15 @@ namespace Game.Billiards.AI
                             continue;
 
                         float totalDist = distCueToGhostA + distAToGhostB + distBToPocket;
-                        float power = Mathf.Clamp(0.25f + totalDist * 0.15f, 0.28f, 0.65f);
+                        // Tính lực đánh Combo theo năng lượng vật lý qua 2 lần truyền xung lực (Cue->A và A->B)
+                        float combinedCos = Mathf.Clamp(dotCueA * dotAB * BALL_RESTITUTION_TRANSFER, 0.32f, 1f);
+                        float power = ComputeRequiredPotPower(
+                            distCueToGhostA + distAToGhostB * 0.5f,
+                            distAToGhostB * 0.5f + distBToPocket,
+                            combinedCos,
+                            Vector2.zero,
+                            0.30f,
+                            0.78f);
 
                         float angleScore = (dotAB + dotCueA) * 0.5f;
                         float distScore = Mathf.Clamp01(1f - totalDist / 2.8f);
@@ -398,6 +450,89 @@ namespace Game.Billiards.AI
             public Vector3 normal;
         }
 
+        /// <summary>
+        /// Giải chính xác tọa độ tâm bi chạm băng (bouncePoint) cho cú Bank Shot / Kick Shot
+        /// dựa trên mặt phẳng tâm bi (railFaceCoord ± R) và mô hình xung lực nảy băng thực tế
+        /// (BallController.ComputeCushionBounceImpulseStatic) thay vì ảnh gương lý tưởng 1:1.
+        /// </summary>
+        public static bool SolveCushionBouncePoint(
+            Vector3 startPos,
+            Vector3 endPos,
+            bool isXAxis,
+            float railFaceCoord,
+            Vector3 railNormal,
+            float minOther,
+            float maxOther,
+            PhysicsConfig config,
+            float approxArrivalSpeed,
+            out Vector3 bouncePoint)
+        {
+            bouncePoint = Vector3.zero;
+            float normalSign = isXAxis ? railNormal.x : railNormal.z;
+            float railCenterCoord = railFaceCoord + normalSign * BALL_RADIUS;
+
+            float d1 = isXAxis ? (startPos.x - railCenterCoord) * railNormal.x : (startPos.z - railCenterCoord) * railNormal.z;
+            float d2 = isXAxis ? (endPos.x - railCenterCoord) * railNormal.x : (endPos.z - railCenterCoord) * railNormal.z;
+            if (d1 < 0.008f || d2 < 0.01f)
+                return false;
+
+            float sOther = isXAxis ? startPos.z : startPos.x;
+            float eOther = isXAxis ? endPos.z : endPos.x;
+
+            // Tỉ lệ mở rộng góc phản xạ thực tế do e_cushion ≈ 0.56 < 1 (tan_out / tan_in ≈ 1.48)
+            const float angleRatio = 1.48f;
+            float weight = d1 / (d1 + angleRatio * d2);
+            float hitOther = Mathf.Lerp(sOther, eOther, weight);
+
+            if (config != null)
+            {
+                float r = config.BallRadius;
+                float m = config.BallMass;
+                float speed = Mathf.Max(0.45f, approxArrivalSpeed);
+                float lastErr = 0f;
+
+                for (int iter = 0; iter < 4; iter++)
+                {
+                    Vector3 bp = isXAxis
+                        ? new Vector3(railCenterCoord, startPos.y, hitOther)
+                        : new Vector3(hitOther, startPos.y, railCenterCoord);
+
+                    Vector3 inVec = bp - startPos;
+                    inVec.y = 0f;
+                    if (inVec.sqrMagnitude < 1e-6f) return false;
+                    Vector3 inDir = inVec.normalized;
+                    if (Vector3.Dot(inDir, -railNormal) < 0.20f) return false;
+
+                    Vector3 vIn = inDir * speed;
+                    Vector3 wIn = new Vector3(vIn.z / r, 0f, -vIn.x / r);
+                    if (!BallController.ComputeCushionBounceImpulseStatic(config, m, vIn, wIn, railNormal, false, out Vector3 vOut, out _))
+                        return false;
+
+                    float vOutNorm = Vector3.Dot(vOut, railNormal);
+                    if (vOutNorm < 0.05f) return false;
+
+                    float tTravel = d2 / vOutNorm;
+                    float predOther = hitOther + (isXAxis ? vOut.z : vOut.x) * tTravel;
+                    lastErr = eOther - predOther;
+                    if (Mathf.Abs(lastErr) < 0.002f)
+                        break;
+
+                    hitOther += lastErr * weight;
+                }
+
+                if (Mathf.Abs(lastErr) > 0.028f)
+                    return false;
+            }
+
+            if (hitOther < minOther || hitOther > maxOther)
+                return false;
+
+            bouncePoint = isXAxis
+                ? new Vector3(railCenterCoord, startPos.y, hitOther)
+                : new Vector3(hitOther, startPos.y, railCenterCoord);
+            return true;
+        }
+
         public static List<ShotCandidate> GenerateBankCandidates(
             Vector3 cuePos, 
             MatchState state, 
@@ -413,6 +548,7 @@ namespace Game.Billiards.AI
             if (legalTargets.Count == 0) return bankCandidates;
 
             Vector3[] pockets = TableStateAnalyzer.GetPocketPositions(tableWrapper);
+            PhysicsConfig physConfig = ballManager.PhysicsConfig;
 
             float footX = TableWrapper.FootCushionX;
             float headX = TableWrapper.HeadCushionX;
@@ -422,15 +558,15 @@ namespace Game.Billiards.AI
             BankRailSegment[] rails = new BankRailSegment[]
             {
                 // Băng ngắn Foot (-X)
-                new BankRailSegment { isXAxis = true, railCoord = footX, minOther = -0.42f, maxOther = 0.42f, normal = Vector3.right },
+                new BankRailSegment { isXAxis = true, railCoord = footX, minOther = -0.41f, maxOther = 0.41f, normal = Vector3.right },
                 // Băng ngắn Head (+X)
-                new BankRailSegment { isXAxis = true, railCoord = headX, minOther = -0.42f, maxOther = 0.42f, normal = Vector3.left },
-                // Băng dài Side (+Z), tránh lỗ giữa tại X in [-0.08, 0.08]
-                new BankRailSegment { isXAxis = false, railCoord = sideZ, minOther = 0.08f, maxOther = 0.98f, normal = Vector3.back },
-                new BankRailSegment { isXAxis = false, railCoord = sideZ, minOther = -0.98f, maxOther = -0.08f, normal = Vector3.back },
+                new BankRailSegment { isXAxis = true, railCoord = headX, minOther = -0.41f, maxOther = 0.41f, normal = Vector3.left },
+                // Băng dài Side (+Z), tránh lỗ giữa tại X in [-0.09, 0.09]
+                new BankRailSegment { isXAxis = false, railCoord = sideZ, minOther = 0.09f, maxOther = 0.96f, normal = Vector3.back },
+                new BankRailSegment { isXAxis = false, railCoord = sideZ, minOther = -0.96f, maxOther = -0.09f, normal = Vector3.back },
                 // Băng dài Side (-Z)
-                new BankRailSegment { isXAxis = false, railCoord = -sideZ, minOther = 0.08f, maxOther = 0.98f, normal = Vector3.forward },
-                new BankRailSegment { isXAxis = false, railCoord = -sideZ, minOther = -0.98f, maxOther = -0.08f, normal = Vector3.forward },
+                new BankRailSegment { isXAxis = false, railCoord = -sideZ, minOther = 0.09f, maxOther = 0.96f, normal = Vector3.forward },
+                new BankRailSegment { isXAxis = false, railCoord = -sideZ, minOther = -0.96f, maxOther = -0.09f, normal = Vector3.forward },
             };
 
             for (int t = 0; t < legalTargets.Count; t++)
@@ -445,67 +581,44 @@ namespace Game.Billiards.AI
                 {
                     BankRailSegment rail = rails[r];
 
-                    // Bi mục tiêu phải nằm trong sân và cách băng một khoảng hợp lý
-                    float distToRail = rail.isXAxis ? 
-                        (rail.railCoord - targetPos.x) * (rail.normal.x < 0 ? -1f : 1f) : 
-                        (rail.railCoord - targetPos.z) * (rail.normal.z < 0 ? -1f : 1f);
+                    // Khoảng cách dương từ mặt băng tới bi mục tiêu (hướng vào trong bàn theo rail.normal)
+                    float distToRail = rail.isXAxis
+                        ? (targetPos.x - rail.railCoord) * rail.normal.x
+                        : (targetPos.z - rail.railCoord) * rail.normal.z;
 
-                    if (distToRail < 0.02f || distToRail > 1.25f) continue;
+                    if (distToRail < BALL_RADIUS + 0.01f || distToRail > 1.25f) continue;
 
                     for (int p = 0; p < pockets.Length; p++)
                     {
                         Vector3 pocketPos = pockets[p];
 
-                        // Lỗ đích phải nằm ở phía trước mặt băng (trong lòng bàn đối diện băng)
-                        if (Vector3.Dot(pocketPos - targetPos, rail.normal) < -0.1f)
+                        // Lỗ đích phải nằm đối diện băng (trong lòng bàn theo rail.normal)
+                        float pocketDistFromRail = rail.isXAxis
+                            ? (pocketPos.x - rail.railCoord) * rail.normal.x
+                            : (pocketPos.z - rail.railCoord) * rail.normal.z;
+                        if (pocketDistFromRail < 0.25f)
                             continue;
 
-                        // Phản xạ tọa độ lỗ qua thành băng (Mirror Pocket)
-                        Vector3 mirrorPocket;
-                        if (rail.isXAxis)
+                        if (!SolveCushionBouncePoint(
+                            targetPos, pocketPos, rail.isXAxis, rail.railCoord, rail.normal,
+                            rail.minOther, rail.maxOther, physConfig, 1.35f, out Vector3 bouncePoint))
                         {
-                            mirrorPocket = new Vector3(2f * rail.railCoord - pocketPos.x, pocketPos.y, pocketPos.z);
-                        }
-                        else
-                        {
-                            mirrorPocket = new Vector3(pocketPos.x, pocketPos.y, 2f * rail.railCoord - pocketPos.z);
-                        }
-
-                        // Tia từ targetPos tới mirrorPocket
-                        Vector3 delta = mirrorPocket - targetPos;
-                        delta.y = 0f;
-                        if (delta.sqrMagnitude < 0.001f) continue;
-
-                        float factor;
-                        float hitOther;
-                        Vector3 bouncePoint;
-
-                        if (rail.isXAxis)
-                        {
-                            if (Mathf.Abs(delta.x) < 0.001f) continue;
-                            factor = (rail.railCoord - targetPos.x) / delta.x;
-                            if (factor <= 0.04f || factor >= 0.96f) continue;
-                            hitOther = targetPos.z + factor * delta.z;
-                            if (hitOther < rail.minOther || hitOther > rail.maxOther) continue;
-                            bouncePoint = new Vector3(rail.railCoord, targetPos.y, hitOther);
-                        }
-                        else
-                        {
-                            if (Mathf.Abs(delta.z) < 0.001f) continue;
-                            factor = (rail.railCoord - targetPos.z) / delta.z;
-                            if (factor <= 0.04f || factor >= 0.96f) continue;
-                            hitOther = targetPos.x + factor * delta.x;
-                            if (hitOther < rail.minOther || hitOther > rail.maxOther) continue;
-                            bouncePoint = new Vector3(hitOther, targetPos.y, rail.railCoord);
+                            continue;
                         }
 
                         // 1. Kiểm tra góc tới băng của bi mục tiêu:
-                        Vector3 dirTargetToBounce = (bouncePoint - targetPos).normalized;
+                        Vector3 dirTargetToBounce = (bouncePoint - targetPos);
+                        dirTargetToBounce.y = 0f;
+                        if (dirTargetToBounce.sqrMagnitude < 1e-6f) continue;
+                        dirTargetToBounce.Normalize();
                         float dotRailIncidence = Vector3.Dot(dirTargetToBounce, -rail.normal);
                         if (dotRailIncidence < 0.35f) continue; // Tránh góc đập quá nông vào băng
 
                         // 2. Kiểm tra góc dội từ điểm nảy trên băng vào miệng lỗ:
-                        Vector3 dirBounceToPocket = (pocketPos - bouncePoint).normalized;
+                        Vector3 dirBounceToPocket = (pocketPos - bouncePoint);
+                        dirBounceToPocket.y = 0f;
+                        if (dirBounceToPocket.sqrMagnitude < 1e-6f) continue;
+                        dirBounceToPocket.Normalize();
                         if (!TableStateAnalyzer.IsPocketAngleAcceptable(p, dirBounceToPocket))
                             continue;
 
@@ -521,22 +634,19 @@ namespace Game.Billiards.AI
                         if (distCueToGhost < 0.05f) continue;
                         Vector3 aimDir = cueToGhost.normalized;
 
-                        // 5. Kiểm tra góc cắt (Cut Angle): Cú đánh băng đòi hỏi góc cắt dày (dưới 55 độ)
+                        // 5. Kiểm tra góc cắt (Cut Angle): Cú đánh băng đòi hỏi góc cắt dày (dưới 52 độ)
                         float dotCut = Vector3.Dot(aimDir, dirTargetToBounce);
-                        if (dotCut < 0.58f) continue; // dot >= 0.58 tương đương góc cắt <= 54.5 độ
+                        if (dotCut < 0.62f) continue;
 
                         float cutAngleDeg = Mathf.Acos(Mathf.Clamp(dotCut, -1f, 1f)) * Mathf.Rad2Deg;
 
                         // 6. Kiểm tra độ thông thoáng của cả 3 hành lang
-                        // Hành lang 1: Cue -> Ghost
                         float c1 = PathClearanceChecker.CalculateClearanceScore(cuePos, ghostPos, new int[] { 0, ballNum }, ballManager);
                         if (c1 <= 0f) continue;
 
-                        // Hành lang 2: Target -> Băng
                         float c2 = PathClearanceChecker.CalculateClearanceScore(targetPos, bouncePoint, new int[] { ballNum }, ballManager);
                         if (c2 <= 0f) continue;
 
-                        // Hành lang 3: Băng -> Lỗ
                         float c3 = PathClearanceChecker.CalculateClearanceScore(bouncePoint, pocketPos, new int[] { ballNum }, ballManager);
                         if (c3 <= 0f) continue;
 
@@ -545,9 +655,52 @@ namespace Game.Billiards.AI
                         float totalDist = distCueToGhost + distTargetToBounce + distBounceToPocket;
                         if (totalDist > 3.2f) continue;
 
-                        // Ước tính lực đánh (bù tổn hao năng lượng khi va chạm băng)
-                        float angleComp = Mathf.Clamp(1f / Mathf.Max(0.5f, dotCut), 1.0f, 1.45f);
-                        float power = Mathf.Clamp(0.28f + (distCueToGhost * 0.12f + (distTargetToBounce + distBounceToPocket) * 0.18f) * angleComp, 0.28f, 0.68f);
+                        // Tính lực đánh Bank Shot bù đúng tổn hao bật băng (v_after / v_before ≈ 0.62)
+                        float equivalentTargetDist = distTargetToBounce + distBounceToPocket * 2.2f;
+                        float power = ComputeRequiredPotPower(
+                            distCueToGhost,
+                            equivalentTargetDist,
+                            dotCut,
+                            Vector2.zero,
+                            0.36f,
+                            0.78f);
+
+                        // Giải lại điểm chạm băng lần cuối với vận tốc chạm băng thực tế từ power vừa tính
+                        if (physConfig != null)
+                        {
+                            float estTargetArrival = Mathf.Clamp(power * MAX_LAUNCH_SPEED * 0.72f * dotCut, 0.7f, 2.6f);
+                            if (SolveCushionBouncePoint(
+                                targetPos, pocketPos, rail.isXAxis, rail.railCoord, rail.normal,
+                                rail.minOther, rail.maxOther, physConfig, estTargetArrival, out Vector3 refinedBounce))
+                            {
+                                Vector3 refDirToBounce = (refinedBounce - targetPos);
+                                refDirToBounce.y = 0f;
+                                if (refDirToBounce.sqrMagnitude > 1e-6f)
+                                {
+                                    refDirToBounce.Normalize();
+                                    Vector3 refGhost = targetPos - refDirToBounce * BALL_DIAMETER;
+                                    Vector3 refCueToGhost = refGhost - cuePos;
+                                    refCueToGhost.y = 0f;
+                                    if (refCueToGhost.sqrMagnitude > 0.0025f &&
+                                        (tableWrapper == null || tableWrapper.IsInsidePlayArea(refGhost, -0.02f)))
+                                    {
+                                        Vector3 refAim = refCueToGhost.normalized;
+                                        float refDot = Vector3.Dot(refAim, refDirToBounce);
+                                        if (refDot >= 0.60f &&
+                                            PathClearanceChecker.CalculateClearanceScore(cuePos, refGhost, new int[] { 0, ballNum }, ballManager) > 0f &&
+                                            PathClearanceChecker.CalculateClearanceScore(targetPos, refinedBounce, new int[] { ballNum }, ballManager) > 0f &&
+                                            PathClearanceChecker.CalculateClearanceScore(refinedBounce, pocketPos, new int[] { ballNum }, ballManager) > 0f)
+                                        {
+                                            bouncePoint = refinedBounce;
+                                            ghostPos = refGhost;
+                                            aimDir = refAim;
+                                            dotCut = refDot;
+                                            cutAngleDeg = Mathf.Acos(Mathf.Clamp(dotCut, -1f, 1f)) * Mathf.Rad2Deg;
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         float angleScore = Mathf.Clamp01((dotCut - 0.5f) / 0.5f);
                         float distScore = Mathf.Clamp01(1f - totalDist / 3.0f);

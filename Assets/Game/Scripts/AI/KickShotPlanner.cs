@@ -38,20 +38,21 @@ namespace Game.Billiards.AI
             float footX = TableWrapper.FootCushionX;
             float headX = TableWrapper.HeadCushionX;
             float sideZ = TableWrapper.CushionHalfWidth;
+            PhysicsConfig physConfig = ballManager.PhysicsConfig;
 
             // Định nghĩa 4 đoạn băng phẳng an toàn (tránh các miệng lỗ góc và lỗ giữa)
             RailSegment[] rails = new RailSegment[]
             {
                 // Băng ngắn Foot (-X)
-                new RailSegment { isXAxis = true, railCoord = footX, minOther = -0.42f, maxOther = 0.42f, normal = Vector3.right },
+                new RailSegment { isXAxis = true, railCoord = footX, minOther = -0.41f, maxOther = 0.41f, normal = Vector3.right },
                 // Băng ngắn Head (+X)
-                new RailSegment { isXAxis = true, railCoord = headX, minOther = -0.42f, maxOther = 0.42f, normal = Vector3.left },
-                // Băng dài Side (+Z), tránh lỗ giữa tại X in [-0.08, 0.08]
-                new RailSegment { isXAxis = false, railCoord = sideZ, minOther = 0.08f, maxOther = 0.98f, normal = Vector3.back },
-                new RailSegment { isXAxis = false, railCoord = sideZ, minOther = -0.98f, maxOther = -0.08f, normal = Vector3.back },
+                new RailSegment { isXAxis = true, railCoord = headX, minOther = -0.41f, maxOther = 0.41f, normal = Vector3.left },
+                // Băng dài Side (+Z), tránh lỗ giữa tại X in [-0.09, 0.09]
+                new RailSegment { isXAxis = false, railCoord = sideZ, minOther = 0.09f, maxOther = 0.96f, normal = Vector3.back },
+                new RailSegment { isXAxis = false, railCoord = sideZ, minOther = -0.96f, maxOther = -0.09f, normal = Vector3.back },
                 // Băng dài Side (-Z)
-                new RailSegment { isXAxis = false, railCoord = -sideZ, minOther = 0.08f, maxOther = 0.98f, normal = Vector3.forward },
-                new RailSegment { isXAxis = false, railCoord = -sideZ, minOther = -0.98f, maxOther = -0.08f, normal = Vector3.forward },
+                new RailSegment { isXAxis = false, railCoord = -sideZ, minOther = 0.09f, maxOther = 0.96f, normal = Vector3.forward },
+                new RailSegment { isXAxis = false, railCoord = -sideZ, minOther = -0.96f, maxOther = -0.09f, normal = Vector3.forward },
             };
 
             ShotCandidate bestKick = null;
@@ -68,43 +69,20 @@ namespace Game.Billiards.AI
                 for (int r = 0; r < rails.Length; r++)
                 {
                     RailSegment rail = rails[r];
-                    Vector3 mirrorTarget;
 
-                    if (rail.isXAxis)
+                    // Giải chính xác điểm tâm bi chạm băng (trừ bán kính R và dùng mô hình xung lực bật băng thực tế)
+                    if (!ShotCandidateGenerator.SolveCushionBouncePoint(
+                        cuePos, targetPos, rail.isXAxis, rail.railCoord, rail.normal,
+                        rail.minOther, rail.maxOther, physConfig, 1.85f, out Vector3 bouncePoint))
                     {
-                        mirrorTarget = new Vector3(2f * rail.railCoord - targetPos.x, targetPos.y, targetPos.z);
-                    }
-                    else
-                    {
-                        mirrorTarget = new Vector3(targetPos.x, targetPos.y, 2f * rail.railCoord - targetPos.z);
+                        continue;
                     }
 
-                    // Tìm giao điểm của tia (cuePos -> mirrorTarget) với đường thẳng băng
-                    Vector3 delta = mirrorTarget - cuePos;
-                    float hitOther;
-                    Vector3 bouncePoint;
-
-                    if (rail.isXAxis)
-                    {
-                        if (Mathf.Abs(delta.x) < 0.001f) continue;
-                        float factor = (rail.railCoord - cuePos.x) / delta.x;
-                        if (factor <= 0.05f || factor >= 0.95f) continue; // Điểm chạm phải nằm giữa cue và target
-                        hitOther = cuePos.z + factor * delta.z;
-                        if (hitOther < rail.minOther || hitOther > rail.maxOther) continue;
-                        bouncePoint = new Vector3(rail.railCoord, cuePos.y, hitOther);
-                    }
-                    else
-                    {
-                        if (Mathf.Abs(delta.z) < 0.001f) continue;
-                        float factor = (rail.railCoord - cuePos.z) / delta.z;
-                        if (factor <= 0.05f || factor >= 0.95f) continue;
-                        hitOther = cuePos.x + factor * delta.x;
-                        if (hitOther < rail.minOther || hitOther > rail.maxOther) continue;
-                        bouncePoint = new Vector3(hitOther, cuePos.y, rail.railCoord);
-                    }
-
-                    // Kiểm tra góc tới băng không quá nông (> 18 độ so với mặt băng)
-                    Vector3 inDir = (bouncePoint - cuePos).normalized;
+                    // Kiểm tra góc tới băng không quá nông (> 16 độ so với mặt băng)
+                    Vector3 inVec = bouncePoint - cuePos;
+                    inVec.y = 0f;
+                    if (inVec.sqrMagnitude < 1e-6f) continue;
+                    Vector3 inDir = inVec.normalized;
                     if (Vector3.Dot(inDir, -rail.normal) < 0.28f) continue;
 
                     // Kiểm tra độ thông thoáng của 2 đoạn đường:
@@ -113,7 +91,7 @@ namespace Game.Billiards.AI
                     float clearance1 = PathClearanceChecker.CalculateClearanceScore(cuePos, bouncePoint, ignoredSegment1, ballManager);
                     if (clearance1 <= 0f) continue;
 
-                    // Đoạn 2: Băng -> Target (loại trừ bi mục tiêu)
+                    // Đoạn 2: Băng -> Target (loại trừ bi cái và bi mục tiêu)
                     int[] ignoredSegment2 = new int[] { 0, ballNum };
                     float clearance2 = PathClearanceChecker.CalculateClearanceScore(bouncePoint, targetPos, ignoredSegment2, ballManager);
                     if (clearance2 <= 0f) continue;
@@ -122,8 +100,31 @@ namespace Game.Billiards.AI
                     float dist2 = Vector3.Distance(bouncePoint, targetPos);
                     float totalDist = dist1 + dist2;
 
-                    // Lực đánh: vừa đủ đi hết quãng đường + chạm băng (0.24 - 0.55)
-                    float power = Mathf.Clamp(0.20f + totalDist * 0.16f, 0.22f, 0.55f);
+                    // Lực đánh Kick Shot đủ mạnh để sau khi bật băng (mất ~40% năng lượng) vẫn chạm chắc bi mục tiêu
+                    float power = Mathf.Clamp(0.28f + dist1 * 0.14f + dist2 * 0.24f, 0.30f, 0.66f);
+
+                    // Tinh chỉnh lại điểm chạm băng theo đúng vận tốc chạm băng thực tế của power vừa tính
+                    if (physConfig != null)
+                    {
+                        float estArrivalSpeed = Mathf.Clamp(power * (1.0f / 0.17f) * 0.72f, 0.8f, 3.0f);
+                        if (ShotCandidateGenerator.SolveCushionBouncePoint(
+                            cuePos, targetPos, rail.isXAxis, rail.railCoord, rail.normal,
+                            rail.minOther, rail.maxOther, physConfig, estArrivalSpeed, out Vector3 refinedBounce))
+                        {
+                            Vector3 refIn = refinedBounce - cuePos;
+                            refIn.y = 0f;
+                            if (refIn.sqrMagnitude > 1e-6f &&
+                                PathClearanceChecker.CalculateClearanceScore(cuePos, refinedBounce, ignoredSegment1, ballManager) > 0f &&
+                                PathClearanceChecker.CalculateClearanceScore(refinedBounce, targetPos, ignoredSegment2, ballManager) > 0f)
+                            {
+                                bouncePoint = refinedBounce;
+                                inDir = refIn.normalized;
+                                dist1 = Vector3.Distance(cuePos, bouncePoint);
+                                dist2 = Vector3.Distance(bouncePoint, targetPos);
+                                totalDist = dist1 + dist2;
+                            }
+                        }
+                    }
 
                     float kickScore = (clearance1 * 0.5f + clearance2 * 0.5f) * (1f - Mathf.Clamp01(totalDist / 3.0f));
 

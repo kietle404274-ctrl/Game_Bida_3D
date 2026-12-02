@@ -22,6 +22,7 @@ namespace Game.Billiards.Physics
         private int fixedStepIndex = 0;
         private int lastCushionResponseStep = -1;
         private int lastBallResponseStep = -1;
+        private int lastRailRubStep = -1;
         private readonly float[] lastPairHitAudioTime = new float[16];
         private float lastCushionHitAudioTime = -10f;
         private float lastAnyBounceTime = -10f;
@@ -306,6 +307,7 @@ namespace Game.Billiards.Physics
             SkillRollingFrictionScale = 1f;
             lastCushionResponseStep = -1;
             lastBallResponseStep = -1;
+            lastRailRubStep = -1;
             lastCushionHitAudioTime = -10f;
             lastAnyBounceTime = -10f;
             for (int i = 0; i < lastPairHitAudioTime.Length; i++)
@@ -634,7 +636,7 @@ namespace Game.Billiards.Physics
             else
             {
                 // Va chạm với băng cao su hoặc má lỗ bàn bida
-                HandleCushionCollisionResponse(collision);
+                HandleCushionCollisionResponse(collision, false);
             }
 
             // Audio Feedback (Milestone M10) - có chống lặp (debounce) theo cặp bi và theo băng
@@ -682,7 +684,7 @@ namespace Game.Billiards.Physics
 
             if (collision.gameObject.GetComponent<BallController>() == null)
             {
-                HandleCushionCollisionResponse(collision);
+                HandleCushionCollisionResponse(collision, true);
             }
         }
 
@@ -1368,7 +1370,65 @@ namespace Game.Billiards.Physics
             return true;
         }
 
-        private void HandleCushionCollisionResponse(Collision collision)
+        private void RestoreVelocityAfterGhostEdgeHit(Vector3 v0, Vector3 w0)
+        {
+            // Chỉ khôi phục khi OnCollisionEnter gặp va chạm đầu hồi ảo (ghost end-cap) làm PhysX nuốt đột ngột >10% vận tốc
+            // ở tốc độ cao (> 0.20 m/s), tuyệt đối KHÔNG hoàn tác lượng giảm tốc bình thường do ma sát lăn của 1 bước FixedUpdate.
+            if (rb.isKinematic || v0.sqrMagnitude <= 0.04f)
+                return;
+
+            Vector3 vCurr = rb.velocity;
+            vCurr.y = 0f;
+            if (vCurr.sqrMagnitude >= v0.sqrMagnitude * 0.80f)
+                return;
+
+            float speed0 = v0.magnitude;
+            float skillRollScale = IsCueBall ? SkillCueRollingScale : SkillRollingFrictionScale;
+            float stepRollLoss = physicsConfig.RollingResistance * 9.81f * skillRollScale * Time.fixedDeltaTime;
+            float restoredSpeed = Mathf.Max(0f, speed0 - stepRollLoss);
+            rb.velocity = v0 * (restoredSpeed / speed0);
+            rb.angularVelocity = w0;
+        }
+
+        private void ApplyRailSlidingDragIfTouching()
+        {
+            if (rb.isKinematic || lastRailRubStep == fixedStepIndex)
+                return;
+
+            Vector3 vNow = rb.velocity;
+            vNow.y = 0f;
+            float speedNow = vNow.magnitude;
+            if (speedNow <= 1e-4f)
+                return;
+
+            // Ma sát cọ thành cao su nhẹ khi bi lăn song song sát băng (~0.008g ≈ 0.078 m/s²),
+            // kết hợp cùng lực cản lăn trên nỉ (0.015g) giúp bi lăn nhẹ dọc băng giảm tốc mượt và dừng tự nhiên.
+            float skillRollScale = IsCueBall ? SkillCueRollingScale : SkillRollingFrictionScale;
+            float railRubDecel = 0.008f * 9.81f * skillRollScale * Time.fixedDeltaTime;
+            float newSpeed = Mathf.Max(0f, speedNow - railRubDecel);
+
+            Vector3 wNow = rb.angularVelocity;
+            float r = physicsConfig.BallRadius;
+            Vector3 vSlipNow = new Vector3(vNow.x + (wNow.z * r), 0f, vNow.z - (wNow.x * r));
+            bool pureRolling = vSlipNow.magnitude <= 0.015f;
+
+            if (pureRolling && newSpeed < physicsConfig.RestLinearThreshold)
+            {
+                StopAndRest();
+                lastRailRubStep = fixedStepIndex;
+                return;
+            }
+
+            Vector3 vNext = vNow * (newSpeed / speedNow);
+            rb.velocity = vNext;
+            if (pureRolling && r > 0.001f)
+            {
+                rb.angularVelocity = new Vector3(vNext.z / r, wNow.y, -vNext.x / r);
+            }
+            lastRailRubStep = fixedStepIndex;
+        }
+
+        private void HandleCushionCollisionResponse(Collision collision, bool isStay)
         {
             if (collision.contactCount == 0 || rb == null || physicsConfig == null)
                 return;
@@ -1404,26 +1464,32 @@ namespace Game.Billiards.Physics
 
             if (!TryResolveCushionPlanarNormal(collision.collider, n, out Vector3 resolvedNormalXZ, out bool isPocketFacing))
             {
-                if (!rb.isKinematic && v0.sqrMagnitude > rb.velocity.sqrMagnitude + 0.0001f)
+                if (!isStay)
                 {
-                    rb.velocity = v0;
-                    rb.angularVelocity = w0;
+                    RestoreVelocityAfterGhostEdgeHit(v0, w0);
                 }
                 return;
             }
             nXZ = resolvedNormalXZ;
 
             // n hướng từ băng ra phía bi (từ collider sang ball).
-            // Nếu bi đang chuyển động cùng hướng nXZ (đang tách xa băng hoặc trượt dọc mép má vát mở),
-            // vn < 0.02f có nghĩa bi không đâm vào bề mặt này -> chỉ khôi phục v0 nếu v0 lớn hơn vận tốc hiện tại
-            // (tránh tuyệt đối việc ghi đè vận tốc v0 = 0 lên quả bi vừa được truyền lực!).
+            // Nếu bi đang chuyển động cùng hướng nXZ hoặc lăn song song sát băng (vn < 0.02f):
+            // - Khi OnCollisionStay: KHÔNG được ghi đè lại prevVelocity vì sẽ xóa sạch lực cản lăn trên nỉ mỗi frame!
+            //   Thay vào đó áp dụng thêm ma sát cọ thành băng nhẹ để bi lăn sát băng dừng tự nhiên.
+            // - Khi OnCollisionEnter: chỉ cứu vận tốc nếu PhysX làm tụt vận tốc đột ngột do va chạm cạnh ảo.
             float vn = -Vector3.Dot(v0, nXZ);
             if (vn < 0.02f)
             {
-                if (!rb.isKinematic && v0.sqrMagnitude > rb.velocity.sqrMagnitude + 0.0001f)
+                if (isStay)
                 {
-                    rb.velocity = v0;
-                    rb.angularVelocity = w0;
+                    if (!isPocketFacing)
+                    {
+                        ApplyRailSlidingDragIfTouching();
+                    }
+                }
+                else
+                {
+                    RestoreVelocityAfterGhostEdgeHit(v0, w0);
                 }
                 return;
             }

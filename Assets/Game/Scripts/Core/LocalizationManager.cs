@@ -408,7 +408,7 @@ namespace Game.Billiards.Core
             { "spin_bottom", new[] { "Trô", "Draw (Bottom)", "Rétro", "Retroceso", "引き球 (ボトム)", "끌어치기", "低杆 (下塞)" } },
             { "spin_right", new[] { "Phải", "Right", "Droite", "Derecha", "右", "우", "右塞" } },
             { "spin_left", new[] { "Trái", "Left", "Gauche", "Izquierda", "左", "좌", "左塞" } },
-            { "spin_title", new[] { "ĐIỂM CƠ [J]", "CUE BALL SPIN [J]", "EFFET BILLE [J]", "EFECTO BOLA [J]", "スピン（撞点） [J]", "당점 조절 [J]", "击球点 [J]" } },
+            { "spin_title", new[] { "ĐIỂM CƠ [J]", "CUE SPIN [J]", "EFFET BILLE [J]", "EFECTO BOLA [J]", "スピン [J]", "당점 조절 [J]", "击球点 [J]" } },
             { "spin_popup_title", new[] { "CHỌN ĐIỂM ĐÁNH TRÊN BI CÁI", "CUE BALL SPIN SELECTOR", "SÉLECTEUR D'EFFET DE LA BLANCHE", "SELECTOR DE EFECTO", "手玉のスピン・撞点選択", "큐볼 당점(스핀) 설정", "选择母球击球点" } },
 
             // ===== HUD TOASTS & PLAYER DEFAULTS =====

@@ -1460,13 +1460,24 @@ namespace Game.Billiards.UI
         // Mắt Thần Tiên Tri (#07): Chuỗi bật băng 5 băng chuẩn vật lý + Tia Laser 2 phổ màu + Khóa Lỗ Hoàng Kim
         // =====================================================================
 
+        private enum OraclePocketStyle { Locked, NearMiss, Scratch }
+
+        private sealed class OraclePocketRig
+        {
+            public LineRenderer ring, ringOut, ring2, crossH, crossV, arc, pillarGlow, pillarCore;
+            public LineRenderer[] brackets;
+            public GameObject runeQuad;
+            public MaterialPropertyBlock runeProps;
+        }
+
         private const int OracleMaxCushions = 5;
         private const int OracleSegmentPool = 4;
         private const int OracleMarkerPool = 12;
         private const int OracleChevronPool = 6;
         private Material oracleTintMat;
         private LineRenderer[] oracleSegs, oracleSegOuts, oracleMarks, oracleMarkInners, oracleBounceArcs, oracleChevrons;
-        private LineRenderer oraclePocketRing, oraclePocketRingOut, oraclePocketCrossH, oraclePocketCrossV, oraclePocketArc;
+        private OraclePocketRig oracleTargetRig;
+        private OraclePocketRig oracleScratchRig;
         private LineRenderer oracleContactDiamond, oracleGhost2, oracleGhost2Out;
         private readonly List<Vector3> oracleCuePts = new List<Vector3>(8);
         private readonly List<Vector3> oracleCueBounces = new List<Vector3>(8);
@@ -1480,10 +1491,6 @@ namespace Game.Billiards.UI
         private Material oracleGlowMat;
         private Texture2D oracleGlowTex;
         private LineRenderer[] oracleSegAuras;
-        private LineRenderer oraclePocketRing2, oraclePillarGlow, oraclePillarCore;
-        private LineRenderer[] oraclePocketBrackets;
-        private GameObject oracleRuneQuad;
-        private MaterialPropertyBlock oracleRuneProps;
 
         // ---- Chạy thử cú đánh từng bước (giống engine) cho Mắt Thần ----
         private readonly EightBallPocketPredictor.OracleSimResult oracleSim = new EightBallPocketPredictor.OracleSimResult();
@@ -1493,7 +1500,9 @@ namespace Game.Billiards.UI
         private Vector2 oracleKeyContact;
         private int oracleKeyFrame = -100;
         private bool oracleCertain, oracleNearMiss, oracleSimOk;
-        private const float OracleSafetyAngleDeg = 0.15f;
+        private const float OracleSafetyAngleDeg = 0.25f;
+        private const float OracleSafetyPowerDelta = 0.03f;
+        private const float OracleSafetyCaptureScale = 0.92f;
 
         /// <summary>Thiên Nhãn (góc nhìn từ trên xuống) đang bật: phóng to tia & dấu để nhìn rõ từ trên cao.</summary>
         public static bool OracleOverheadActive;
@@ -1585,21 +1594,36 @@ namespace Game.Billiards.UI
             oracleCertain = false;
             oracleNearMiss = false;
 
-            // Lớp an toàn: chạy thêm 2 lần với hướng cơ lệch ±0.15°, cả 3 lần cùng vào đúng lỗ mới báo "chắc chắn vào"
+            // Lớp an toàn chặt chẽ: thử 4 biến thể (lệch góc ±0.25° và lệch lực ±3%) với bán kính bắt bi thu chặt 92%.
+            // Chỉ khi cả 4 lần đều đưa đúng bi mục tiêu vào sâu trong cùng 1 lỗ mới báo "Chắc chắn vào" (Xanh Lá – Vàng).
             if (oracleSimOk && oracleSim.TgtPocketId >= 0)
             {
                 int pid = oracleSim.TgtPocketId;
                 int tgt = oracleSim.TargetBallNumber;
                 bool ok = true;
+
+                // 1. Kiểm tra sai lệch góc ngắm ±0.25°
                 for (int s = -1; s <= 1 && ok; s += 2)
                 {
                     Vector3 d2 = Quaternion.Euler(0f, s * OracleSafetyAngleDeg, 0f) * dir;
-                    if (!EightBallPocketPredictor.SimulateOracleShot(d2, power, contact, elev, ballManager, cfg, IgnoreBallPredicate, oracleSimSide)
+                    if (!EightBallPocketPredictor.SimulateOracleShot(d2, power, contact, elev, ballManager, cfg, IgnoreBallPredicate, oracleSimSide, OracleSafetyCaptureScale)
                         || oracleSimSide.TargetBallNumber != tgt || oracleSimSide.TgtPocketId != pid)
                     {
                         ok = false;
                     }
                 }
+
+                // 2. Kiểm tra sai lệch lực bắn ±3%
+                for (int s = -1; s <= 1 && ok; s += 2)
+                {
+                    float p2 = Mathf.Clamp(power + s * OracleSafetyPowerDelta, 0.05f, 1f);
+                    if (!EightBallPocketPredictor.SimulateOracleShot(dir, p2, contact, elev, ballManager, cfg, IgnoreBallPredicate, oracleSimSide, OracleSafetyCaptureScale)
+                        || oracleSimSide.TargetBallNumber != tgt || oracleSimSide.TgtPocketId != pid)
+                    {
+                        ok = false;
+                    }
+                }
+
                 oracleCertain = ok;
                 oracleNearMiss = !ok;
             }
@@ -1631,7 +1655,8 @@ namespace Game.Billiards.UI
 
             int seg = 0, mark = 0, arcIdx = 0;
             float ws = OracleOverheadActive ? 1.8f : 1f;
-            bool pocketShown = false;
+            bool targetPocketShown = false;
+            bool scratchPocketShown = false;
 
             DisableLineWithOutline(oracleGhost2, oracleGhost2Out);
             if (oracleContactDiamond != null) oracleContactDiamond.enabled = false;
@@ -1673,9 +1698,9 @@ namespace Game.Billiards.UI
                 bool near = oracleNearMiss;
                 float lockPulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 10f);
                 Color tgtNeon = locked
-                    ? Color.Lerp(new Color(1f, 0.78f, 0.05f, 1f), new Color(0.20f, 1f, 0.62f, 1f), lockPulse * 0.45f)
-                    : near ? new Color(1f, 0.52f, 0.10f, 1f) : new Color(1f, 0.70f, 0.18f, 1f);
-                Color tgtAura = locked ? new Color(1f, 0.80f, 0.14f, 0.34f) : new Color(1f, 0.55f, 0.10f, 0.22f);
+                    ? Color.Lerp(new Color(1f, 0.84f, 0.14f, 1f), new Color(0.12f, 0.98f, 0.44f, 1f), lockPulse * 0.45f)
+                    : near ? new Color(1f, 0.52f, 0.06f, 1f) : new Color(1f, 0.70f, 0.18f, 1f);
+                Color tgtAura = locked ? new Color(0.28f, 0.96f, 0.46f, 0.34f) : new Color(1f, 0.52f, 0.06f, 0.24f);
                 float tgtWidthMul = (locked ? 1.28f : 1f) * ws;
 
                 seg = DrawStyledChain(oracleSim.TgtPts, 0, oracleSim.TgtPts.Count, seg, drawY, tgtNeon, tgtAura, tgtWidthMul);
@@ -1684,18 +1709,24 @@ namespace Game.Billiards.UI
 
                 if (oracleSim.TgtPocketId >= 0)
                 {
-                    Vector3 rayEnd = oracleSim.TgtPts[oracleSim.TgtPts.Count - 1];
-                    if (locked)
+                    // Nếu bi cái cũng chết vào ĐÚNG cùng 1 lỗ này -> nhường cho Pháp Trận Đỏ cảnh báo nguy hiểm để không bị che!
+                    bool samePocketScratch = oracleSim.CuePocketId == oracleSim.TgtPocketId;
+                    if (!samePocketScratch)
                     {
-                        Color ringCol = Color.Lerp(new Color(1f, 0.86f, 0.22f, 1f), new Color(0.22f, 1f, 0.66f, 1f), lockPulse);
-                        DrawOraclePocketBullseye(oracleSim.TgtPocketPos, drawY, ringCol, new Color(1f, 0.97f, 0.72f, 0.96f), rayEnd);
+                        Vector3 rayEnd = oracleSim.TgtPts[oracleSim.TgtPts.Count - 1];
+                        if (locked)
+                        {
+                            // Trạng thái 1 — CHẮC CHẮN VÀO: Xanh Lá Ngọc thuần (#1EFF70) <-> Vàng Hoàng Kim (#FFDB28)
+                            Color ringCol = Color.Lerp(new Color(1f, 0.86f, 0.16f, 1f), new Color(0.12f, 0.98f, 0.44f, 1f), lockPulse);
+                            DrawOraclePocketBullseye(oracleTargetRig, oracleSim.TgtPocketPos, drawY, ringCol, new Color(1f, 0.96f, 0.64f, 0.98f), rayEnd, OraclePocketStyle.Locked);
+                        }
+                        else
+                        {
+                            // Trạng thái 2 — SUÝT VÀO / MỎNG MÉP: Cam Hổ Phách thuần (#FF880E) + Vàng Cam (KHÔNG pha xanh!)
+                            DrawOraclePocketBullseye(oracleTargetRig, oracleSim.TgtPocketPos, drawY, new Color(1f, 0.54f, 0.06f, 0.96f), new Color(1f, 0.82f, 0.28f, 0.92f), rayEnd, OraclePocketStyle.NearMiss);
+                        }
+                        targetPocketShown = true;
                     }
-                    else
-                    {
-                        // Suýt vào: vào lỗ nhưng sát mép -> pháp trận màu hổ phách cảnh báo
-                        DrawOraclePocketBullseye(oracleSim.TgtPocketPos, drawY, new Color(1f, 0.55f, 0.12f, 0.9f), new Color(1f, 0.80f, 0.55f, 0.8f), rayEnd);
-                    }
-                    pocketShown = true;
                 }
                 else
                 {
@@ -1704,12 +1735,13 @@ namespace Game.Billiards.UI
                 }
             }
 
-            if (!pocketShown && oracleSim.CuePocketId >= 0)
+            if (oracleSim.CuePocketId >= 0)
             {
-                // Cảnh báo bi cái chết lỗ (Scratch Warning - Đỏ Tươi #FF0F0A)
-                DrawOraclePocketBullseye(oracleSim.CuePocketPos, drawY, new Color(1.0f, 0.06f, 0.04f, 1.0f), new Color(1.0f, 0.25f, 0.08f, 0.96f),
-                    oracleSim.CuePts[oracleSim.CuePts.Count - 1], true);
-                pocketShown = true;
+                // Trạng thái 3 — CẢNH BÁO CHẾT BI CÁI (Scratch Warning - Đỏ Tươi #FF0F0A):
+                // LUÔN hiển thị đồng thời kể cả khi bi mục tiêu cũng vào lỗ (khác lỗ hoặc trùng lỗ)!
+                DrawOraclePocketBullseye(oracleScratchRig, oracleSim.CuePocketPos, drawY, new Color(1.0f, 0.06f, 0.04f, 1.0f), new Color(1.0f, 0.25f, 0.08f, 0.96f),
+                    oracleSim.CuePts[oracleSim.CuePts.Count - 1], OraclePocketStyle.Scratch);
+                scratchPocketShown = true;
             }
 
             OracleTargetBallNumber = hasTarget ? oracleSim.TargetBallNumber : 0;
@@ -1717,7 +1749,8 @@ namespace Game.Billiards.UI
             OracleTargetPocketed = hasTarget && oracleCertain;
             OracleNearMiss = hasTarget && oracleNearMiss;
 
-            if (!pocketShown) DisableOraclePocketBullseye();
+            if (!targetPocketShown) DisableOraclePocketRig(oracleTargetRig);
+            if (!scratchPocketShown) DisableOraclePocketRig(oracleScratchRig);
             FinishOracleDisable(seg, mark, arcIdx);
         }
 
@@ -1882,58 +1915,62 @@ namespace Game.Billiards.UI
         }
 
         /// <summary>
-        /// Pháp Trận Khóa Lỗ 3D nổi TRÊN MẶT THÀNH BĂNG (drawY + 0.064m) để không bị thành băng / ốp lỗ che khuất:
-        /// đĩa cổ ngữ xoay, 2 vòng hào quang xoay ngược chiều, thập tự, 4 ngàm khóa co giãn và cột sáng nối từ tia dưới mặt nỉ lên.
-        /// Khi isScratchWarning = true (bi cái chết lỗ), chuyển sang Pháp Trận Đỏ Tươi Cảnh Báo Nguy Hiểm (#FF0F0A) với nhịp đập gấp.
+        /// Pháp Trận Khóa Lỗ 3D nổi TRÊN MẶT THÀNH BĂNG (drawY + 0.064m) với 3 sắc thái tách biệt rõ ràng:
+        /// - Locked: Xanh Lá Ngọc &amp; Vàng Hoàng Kim (chắc chắn vào lỗ).
+        /// - NearMiss: Cam Hổ Phách &amp; Vàng Cam thuần (mỏng mép, dễ trượt).
+        /// - Scratch: Đỏ Tươi #FF0F0A nhịp đập gấp (cảnh báo chết bi cái).
         /// </summary>
-        private void DrawOraclePocketBullseye(Vector3 center, float drawY, Color mainCol, Color innerCol, Vector3 rayEnd, bool isScratchWarning = false)
+        private void DrawOraclePocketBullseye(OraclePocketRig rig, Vector3 center, float drawY, Color mainCol, Color innerCol, Vector3 rayEnd, OraclePocketStyle style)
         {
+            if (rig == null) return;
+            bool isScratchWarning = style == OraclePocketStyle.Scratch;
+            bool isNearMiss = style == OraclePocketStyle.NearMiss;
             float t = Time.time;
-            float pulseSpeed = isScratchWarning ? 15f : 9f;
+            float pulseSpeed = isScratchWarning ? 15f : (isNearMiss ? 4.5f : 9f);
             float pulse = 0.5f + 0.5f * Mathf.Sin(t * pulseSpeed);
-            float y = drawY + OracleRailElevation;
+            float y = drawY + OracleRailElevation + (isScratchWarning ? 0.002f : 0f);
             float outerR = Mathf.Lerp(0.074f, 0.082f, pulse);
             float innerR = 0.050f;
 
-            SetLineVertexColor(oraclePocketRing, mainCol);
-            SetLineVertexColor(oraclePocketRingOut, innerCol);
-            DrawCircle(oraclePocketRing, null, center, outerR, y);
-            DrawCircle(oraclePocketRingOut, null, center, innerR, y + 0.0004f);
+            SetLineVertexColor(rig.ring, mainCol);
+            SetLineVertexColor(rig.ringOut, innerCol);
+            DrawCircle(rig.ring, null, center, outerR, y);
+            DrawCircle(rig.ringOut, null, center, innerR, y + 0.0004f);
 
-            if (oraclePocketCrossH != null && oraclePocketCrossV != null)
+            if (rig.crossH != null && rig.crossV != null)
             {
                 float crossR = outerR * 1.22f;
                 float a0 = t * (isScratchWarning ? 1.15f : 0.6f);
                 Vector3 ax = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0)) * crossR;
                 Vector3 az = new Vector3(-ax.z, 0f, ax.x);
                 Color crossCol = isScratchWarning ? mainCol : innerCol;
-                SetLineVertexColor(oraclePocketCrossH, crossCol);
-                SetLineVertexColor(oraclePocketCrossV, crossCol);
-                oraclePocketCrossH.positionCount = 2;
-                oraclePocketCrossH.SetPosition(0, new Vector3(center.x - ax.x, y + 0.0006f, center.z - ax.z));
-                oraclePocketCrossH.SetPosition(1, new Vector3(center.x + ax.x, y + 0.0006f, center.z + ax.z));
-                oraclePocketCrossH.enabled = true;
-                oraclePocketCrossV.positionCount = 2;
-                oraclePocketCrossV.SetPosition(0, new Vector3(center.x - az.x, y + 0.0006f, center.z - az.z));
-                oraclePocketCrossV.SetPosition(1, new Vector3(center.x + az.x, y + 0.0006f, center.z + az.z));
-                oraclePocketCrossV.enabled = true;
+                SetLineVertexColor(rig.crossH, crossCol);
+                SetLineVertexColor(rig.crossV, crossCol);
+                rig.crossH.positionCount = 2;
+                rig.crossH.SetPosition(0, new Vector3(center.x - ax.x, y + 0.0006f, center.z - ax.z));
+                rig.crossH.SetPosition(1, new Vector3(center.x + ax.x, y + 0.0006f, center.z + ax.z));
+                rig.crossH.enabled = true;
+                rig.crossV.positionCount = 2;
+                rig.crossV.SetPosition(0, new Vector3(center.x - az.x, y + 0.0006f, center.z - az.z));
+                rig.crossV.SetPosition(1, new Vector3(center.x + az.x, y + 0.0006f, center.z + az.z));
+                rig.crossV.enabled = true;
             }
 
             // Cung hào quang ngoài (xoay xuôi) và cung trong (xoay ngược)
-            DrawArc(oraclePocketArc, center, outerR * 1.30f, y, t * 2.4f, Mathf.PI * 1.25f, mainCol);
-            DrawArc(oraclePocketRing2, center, innerR * 1.28f, y + 0.0003f, -t * 3.2f, Mathf.PI * 0.85f, innerCol);
+            DrawArc(rig.arc, center, outerR * 1.30f, y, t * 2.4f, Mathf.PI * 1.25f, mainCol);
+            DrawArc(rig.ring2, center, innerR * 1.28f, y + 0.0003f, -t * 3.2f, Mathf.PI * 0.85f, innerCol);
 
             // 4 ngàm khóa tâm co giãn chỉ thẳng vào tâm lỗ
-            if (oraclePocketBrackets != null)
+            if (rig.brackets != null)
             {
                 float br = outerR * 1.55f + 0.012f * pulse;
                 float wing = 0.016f;
                 Color bracketCol = isScratchWarning
                     ? new Color(1.0f, 0.14f, 0.06f, 1.0f)
                     : Color.Lerp(mainCol, Color.white, 0.25f);
-                for (int i = 0; i < oraclePocketBrackets.Length; i++)
+                for (int i = 0; i < rig.brackets.Length; i++)
                 {
-                    var lr = oraclePocketBrackets[i];
+                    var lr = rig.brackets[i];
                     if (lr == null) continue;
                     float a = i * Mathf.PI * 0.5f + Mathf.PI * 0.25f + t * 0.6f;
                     Vector3 radial = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
@@ -1954,53 +1991,57 @@ namespace Game.Billiards.UI
             // Cột sáng nối điểm cuối tia dưới mặt nỉ lên tâm Pháp Trận trên thành băng
             Vector3 low = new Vector3(rayEnd.x, drawY + 0.001f, rayEnd.z);
             Vector3 high = new Vector3(center.x, y, center.z);
-            if (oraclePillarGlow != null)
+            if (rig.pillarGlow != null)
             {
-                oraclePillarGlow.positionCount = 2;
-                oraclePillarGlow.startWidth = lineWidth * 3.6f;
-                oraclePillarGlow.endWidth = lineWidth * 6.0f;
-                oraclePillarGlow.startColor = new Color(mainCol.r, mainCol.g, mainCol.b, isScratchWarning ? 0.28f : 0.15f);
-                oraclePillarGlow.endColor = new Color(mainCol.r, mainCol.g, mainCol.b, (isScratchWarning ? 0.62f : 0.42f) + 0.2f * pulse);
-                oraclePillarGlow.SetPosition(0, low);
-                oraclePillarGlow.SetPosition(1, high);
-                oraclePillarGlow.enabled = true;
+                rig.pillarGlow.positionCount = 2;
+                rig.pillarGlow.startWidth = lineWidth * 3.6f;
+                rig.pillarGlow.endWidth = lineWidth * 6.0f;
+                rig.pillarGlow.startColor = new Color(mainCol.r, mainCol.g, mainCol.b, isScratchWarning ? 0.28f : 0.15f);
+                rig.pillarGlow.endColor = new Color(mainCol.r, mainCol.g, mainCol.b, (isScratchWarning ? 0.62f : 0.42f) + 0.2f * pulse);
+                rig.pillarGlow.SetPosition(0, low);
+                rig.pillarGlow.SetPosition(1, high);
+                rig.pillarGlow.enabled = true;
             }
-            if (oraclePillarCore != null)
+            if (rig.pillarCore != null)
             {
-                oraclePillarCore.positionCount = 2;
-                oraclePillarCore.startWidth = lineWidth * 0.6f;
-                oraclePillarCore.endWidth = lineWidth * 1.0f;
-                oraclePillarCore.startColor = isScratchWarning ? new Color(1f, 0.22f, 0.10f, 0.55f) : new Color(1f, 1f, 1f, 0.35f);
-                oraclePillarCore.endColor = isScratchWarning ? new Color(1f, 0.12f, 0.06f, 0.98f) : new Color(1f, 1f, 0.92f, 0.95f);
-                oraclePillarCore.SetPosition(0, low);
-                oraclePillarCore.SetPosition(1, high);
-                oraclePillarCore.enabled = true;
+                rig.pillarCore.positionCount = 2;
+                rig.pillarCore.startWidth = lineWidth * 0.6f;
+                rig.pillarCore.endWidth = lineWidth * 1.0f;
+                rig.pillarCore.startColor = isScratchWarning ? new Color(1f, 0.22f, 0.10f, 0.55f) : new Color(1f, 1f, 1f, 0.35f);
+                rig.pillarCore.endColor = isScratchWarning ? new Color(1f, 0.12f, 0.06f, 0.98f) : new Color(1f, 1f, 0.92f, 0.95f);
+                rig.pillarCore.SetPosition(0, low);
+                rig.pillarCore.SetPosition(1, high);
+                rig.pillarCore.enabled = true;
             }
 
-            // Đĩa Pháp Trận Cổ Ngữ xoay trên mặt thành băng
-            if (oracleRuneQuad != null)
+            // Đĩa Pháp Trận Cổ Ngữ xoay trên mặt thành băng (3 texture riêng biệt: Xanh Lá–Vàng / Cam Hổ Phách / Đỏ Tươi)
+            if (rig.runeQuad != null)
             {
                 float s = 0.20f + 0.012f * pulse;
-                oracleRuneQuad.transform.position = new Vector3(center.x, y - 0.0004f, center.z);
-                oracleRuneQuad.transform.rotation = Quaternion.Euler(90f, t * (isScratchWarning ? -65f : 40f), 0f);
-                oracleRuneQuad.transform.localScale = new Vector3(s, s, 1f);
-                var mr = oracleRuneQuad.GetComponent<MeshRenderer>();
+                rig.runeQuad.transform.position = new Vector3(center.x, y - 0.0004f, center.z);
+                rig.runeQuad.transform.rotation = Quaternion.Euler(90f, t * (isScratchWarning ? -65f : (isNearMiss ? 26f : 40f)), 0f);
+                rig.runeQuad.transform.localScale = new Vector3(s, s, 1f);
+                var mr = rig.runeQuad.GetComponent<MeshRenderer>();
                 if (mr != null)
                 {
                     Material targetMat = isScratchWarning
                         ? Skills.SkillFx.GetOracleScratchRuneCircleMaterial()
-                        : Skills.SkillFx.GetOracleRuneCircleMaterial();
+                        : (isNearMiss
+                            ? Skills.SkillFx.GetOracleNearMissRuneCircleMaterial()
+                            : Skills.SkillFx.GetOracleRuneCircleMaterial());
                     if (mr.sharedMaterial != targetMat) mr.sharedMaterial = targetMat;
 
-                    if (oracleRuneProps == null) oracleRuneProps = new MaterialPropertyBlock();
-                    mr.GetPropertyBlock(oracleRuneProps);
+                    if (rig.runeProps == null) rig.runeProps = new MaterialPropertyBlock();
+                    mr.GetPropertyBlock(rig.runeProps);
                     Color runeTint = isScratchWarning
                         ? new Color(1.0f, 0.12f, 0.08f, 0.96f)
-                        : new Color(Mathf.Lerp(mainCol.r, 1f, 0.3f), Mathf.Lerp(mainCol.g, 1f, 0.3f), Mathf.Lerp(mainCol.b, 1f, 0.3f), 0.92f);
-                    oracleRuneProps.SetColor("_Color", runeTint);
-                    mr.SetPropertyBlock(oracleRuneProps);
+                        : (isNearMiss
+                            ? new Color(1.0f, 0.78f, 0.36f, 0.92f)
+                            : new Color(Mathf.Lerp(mainCol.r, 1f, 0.25f), Mathf.Lerp(mainCol.g, 1f, 0.25f), Mathf.Lerp(mainCol.b, 1f, 0.18f), 0.94f));
+                    rig.runeProps.SetColor("_Color", runeTint);
+                    mr.SetPropertyBlock(rig.runeProps);
                 }
-                if (!oracleRuneQuad.activeSelf) oracleRuneQuad.SetActive(true);
+                if (!rig.runeQuad.activeSelf) rig.runeQuad.SetActive(true);
             }
         }
 
@@ -2019,21 +2060,65 @@ namespace Game.Billiards.UI
             lr.enabled = true;
         }
 
+        private static void DisableOraclePocketRig(OraclePocketRig rig)
+        {
+            if (rig == null) return;
+            DisableLineWithOutline(rig.ring, rig.ringOut);
+            if (rig.crossH != null) rig.crossH.enabled = false;
+            if (rig.crossV != null) rig.crossV.enabled = false;
+            if (rig.arc != null) rig.arc.enabled = false;
+            if (rig.ring2 != null) rig.ring2.enabled = false;
+            if (rig.pillarGlow != null) rig.pillarGlow.enabled = false;
+            if (rig.pillarCore != null) rig.pillarCore.enabled = false;
+            if (rig.brackets != null)
+            {
+                for (int i = 0; i < rig.brackets.Length; i++)
+                    if (rig.brackets[i] != null) rig.brackets[i].enabled = false;
+            }
+            if (rig.runeQuad != null && rig.runeQuad.activeSelf) rig.runeQuad.SetActive(false);
+        }
+
         private void DisableOraclePocketBullseye()
         {
-            DisableLineWithOutline(oraclePocketRing, oraclePocketRingOut);
-            if (oraclePocketCrossH != null) oraclePocketCrossH.enabled = false;
-            if (oraclePocketCrossV != null) oraclePocketCrossV.enabled = false;
-            if (oraclePocketArc != null) oraclePocketArc.enabled = false;
-            if (oraclePocketRing2 != null) oraclePocketRing2.enabled = false;
-            if (oraclePillarGlow != null) oraclePillarGlow.enabled = false;
-            if (oraclePillarCore != null) oraclePillarCore.enabled = false;
-            if (oraclePocketBrackets != null)
+            DisableOraclePocketRig(oracleTargetRig);
+            DisableOraclePocketRig(oracleScratchRig);
+        }
+
+        private OraclePocketRig CreateOraclePocketRig(string prefix, Color aimColor, int orderOffset)
+        {
+            var rig = new OraclePocketRig
             {
-                for (int i = 0; i < oraclePocketBrackets.Length; i++)
-                    if (oraclePocketBrackets[i] != null) oraclePocketBrackets[i].enabled = false;
+                ringOut = CreateLine(prefix + "_Inner", oracleTintMat, Color.white, lineWidth * 1.1f, 28, true, 6 + orderOffset),
+                ring = CreateLine(prefix + "_Outer", oracleTintMat, aimColor, lineWidth * 1.65f, 28, true, 6 + orderOffset),
+                ring2 = CreateLine(prefix + "_Arc2", oracleTintMat, Color.white, lineWidth * 1.0f, 18, false, 6 + orderOffset),
+                crossH = CreateLine(prefix + "_CrossH", oracleTintMat, Color.white, lineWidth * 0.75f, 2, false, 6 + orderOffset),
+                crossV = CreateLine(prefix + "_CrossV", oracleTintMat, Color.white, lineWidth * 0.75f, 2, false, 6 + orderOffset),
+                arc = CreateLine(prefix + "_Arc", oracleTintMat, aimColor, lineWidth * 1.3f, 18, false, 6 + orderOffset),
+                brackets = new LineRenderer[4],
+                pillarGlow = CreateLine(prefix + "_PillarGlow", oracleGlowMat, aimColor, lineWidth * 4f, 2, false, 5 + orderOffset),
+                pillarCore = CreateLine(prefix + "_PillarCore", oracleTintMat, Color.white, lineWidth, 2, false, 6 + orderOffset)
+            };
+            rig.pillarGlow.textureMode = LineTextureMode.Stretch;
+            for (int i = 0; i < 4; i++)
+            {
+                rig.brackets[i] = CreateLine(prefix + "_Bracket_" + i, oracleTintMat, Color.white, lineWidth * 1.2f, 3, false, 6 + orderOffset);
             }
-            if (oracleRuneQuad != null && oracleRuneQuad.activeSelf) oracleRuneQuad.SetActive(false);
+
+            rig.runeQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            rig.runeQuad.name = prefix + "_RuneCircle";
+            var col = rig.runeQuad.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            rig.runeQuad.transform.SetParent(transform, false);
+            var rmr = rig.runeQuad.GetComponent<MeshRenderer>();
+            if (rmr != null)
+            {
+                rmr.sharedMaterial = Game.Billiards.Skills.SkillFx.GetOracleRuneCircleMaterial();
+                rmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rmr.receiveShadows = false;
+                rmr.sortingOrder = 4 + orderOffset;
+            }
+            rig.runeQuad.SetActive(false);
+            return rig;
         }
 
         private void DrawCircle(LineRenderer lr, LineRenderer outline, Vector3 center, float r, float y)
@@ -2125,35 +2210,8 @@ namespace Game.Billiards.UI
                 oracleChevrons[i] = CreateLine("AimGuide_OracleChevron_" + i, oracleTintMat, Color.white, lineWidth * 0.85f, 3, false, 4);
             }
             oracleContactDiamond = CreateLine("AimGuide_OracleContactDiamond", oracleTintMat, new Color(1f, 0.88f, 0.32f, 1f), lineWidth * 0.95f, 4, true, 4);
-            oraclePocketRingOut = CreateLine("AimGuide_OraclePocket_Inner", oracleTintMat, Color.white, lineWidth * 1.1f, 28, true, 6);
-            oraclePocketRing = CreateLine("AimGuide_OraclePocket_Outer", oracleTintMat, aimColor, lineWidth * 1.65f, 28, true, 6);
-            oraclePocketRing2 = CreateLine("AimGuide_OraclePocket_Arc2", oracleTintMat, Color.white, lineWidth * 1.0f, 18, false, 6);
-            oraclePocketCrossH = CreateLine("AimGuide_OraclePocket_CrossH", oracleTintMat, Color.white, lineWidth * 0.75f, 2, false, 6);
-            oraclePocketCrossV = CreateLine("AimGuide_OraclePocket_CrossV", oracleTintMat, Color.white, lineWidth * 0.75f, 2, false, 6);
-            oraclePocketArc = CreateLine("AimGuide_OraclePocket_Arc", oracleTintMat, aimColor, lineWidth * 1.3f, 18, false, 6);
-            oraclePocketBrackets = new LineRenderer[4];
-            for (int i = 0; i < 4; i++)
-            {
-                oraclePocketBrackets[i] = CreateLine("AimGuide_OraclePocket_Bracket_" + i, oracleTintMat, Color.white, lineWidth * 1.2f, 3, false, 6);
-            }
-            oraclePillarGlow = CreateLine("AimGuide_OraclePocket_PillarGlow", oracleGlowMat, aimColor, lineWidth * 4f, 2, false, 5);
-            oraclePillarGlow.textureMode = LineTextureMode.Stretch;
-            oraclePillarCore = CreateLine("AimGuide_OraclePocket_PillarCore", oracleTintMat, Color.white, lineWidth, 2, false, 6);
-
-            oracleRuneQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            oracleRuneQuad.name = "AimGuide_OraclePocket_RuneCircle";
-            var col = oracleRuneQuad.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            oracleRuneQuad.transform.SetParent(transform, false);
-            var rmr = oracleRuneQuad.GetComponent<MeshRenderer>();
-            if (rmr != null)
-            {
-                rmr.sharedMaterial = Game.Billiards.Skills.SkillFx.GetOracleRuneCircleMaterial();
-                rmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                rmr.receiveShadows = false;
-                rmr.sortingOrder = 4;
-            }
-            oracleRuneQuad.SetActive(false);
+            oracleTargetRig = CreateOraclePocketRig("AimGuide_OraclePocket", aimColor, 0);
+            oracleScratchRig = CreateOraclePocketRig("AimGuide_OracleScratch", new Color(1.0f, 0.06f, 0.04f, 1f), 2);
 
             oracleReticleRing = CreateLine("AimGuide_OracleReticle_Ring", oracleTintMat, Color.white, lineWidth * 1.6f, 28, true, 7);
             oracleReticleRing2 = CreateLine("AimGuide_OracleReticle_Arc", oracleTintMat, Color.white, lineWidth * 1.1f, 18, false, 7);

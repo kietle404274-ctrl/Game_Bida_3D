@@ -21,9 +21,20 @@ namespace Game.Billiards.Physics
             public Vector3 prevVel;
             public Vector3 ang;
             public Vector3 prevAng;
+            public float rollScale;
             public int lastBallStep;
             public int lastCushionStep;
         }
+
+        public struct GravityWellZone
+        {
+            public Vector3 Center;
+            public float Radius;
+        }
+
+        /// <summary>Móc cho SkillMatchController cung cấp danh sách bẫy Hố Đen Trọng Lực đang hoạt động trên bàn.</summary>
+        public static System.Action<System.Collections.Generic.List<GravityWellZone>> CollectGravityWells;
+        private static readonly System.Collections.Generic.List<GravityWellZone> simGravityWells = new System.Collections.Generic.List<GravityWellZone>(4);
 
         private struct JawSegment
         {
@@ -177,6 +188,7 @@ namespace Game.Billiards.Physics
                     prevVel = Vector3.zero,
                     ang = Vector3.zero,
                     prevAng = Vector3.zero,
+                    rollScale = 1f,
                     lastBallStep = -1,
                     lastCushionStep = -1
                 };
@@ -360,6 +372,10 @@ namespace Game.Billiards.Physics
             {
                 float normalForce = m * 9.81f;
                 float frictionMagnitude = normalForce * config.ClothFriction;
+                if (b.number != 0 && b.rollScale < 0.99f)
+                {
+                    frictionMagnitude *= b.rollScale;
+                }
                 float maxStopForce = slipSpeed * m / (dt * 3.5f);
                 frictionMagnitude = Mathf.Min(frictionMagnitude, maxStopForce);
 
@@ -373,7 +389,8 @@ namespace Game.Billiards.Physics
             else if (linearSpeed >= config.RestLinearThreshold)
             {
                 w = new Vector3(v.z / r, w.y, -v.x / r);
-                float rollDecel = config.RollingResistance * 9.81f * (b.number == 0 ? simCueRollScale : 1f);
+                float rScale = b.number == 0 ? simCueRollScale : (b.rollScale > 0f ? b.rollScale : 1f);
+                float rollDecel = config.RollingResistance * 9.81f * rScale;
                 Vector3 rollResistance = -v.normalized * (m * rollDecel);
                 v += (rollResistance / m) * dt;
             }
@@ -921,16 +938,107 @@ namespace Game.Billiards.Physics
         private static readonly PathTrack tgtTrack = new PathTrack();
         private static int lastWallScanFrame = -1;
 
+        private static void ApplyGravityWellsStep(ref VirtualBall b, float dt)
+        {
+            if (simGravityWells.Count == 0) return;
+            Vector3 v = b.vel; v.y = 0f;
+            float speed = v.magnitude;
+            if (speed < 0.03f) return;
+
+            for (int wIdx = 0; wIdx < simGravityWells.Count; wIdx++)
+            {
+                var gw = simGravityWells[wIdx];
+                if (gw.Radius <= 0.01f) continue;
+                Vector3 d = gw.Center - b.pos; d.y = 0f;
+                float dist = d.magnitude;
+                if (dist > gw.Radius || dist < 0.004f) continue;
+
+                float k = 1f - dist / gw.Radius;
+                float k2 = k * k;
+                Vector3 radial = d / dist;
+                Vector3 tangent = Vector3.Cross(Vector3.up, radial);
+
+                float radialPull = (5.5f + 24.0f * k2) + speed * (3.8f + 9.5f * k);
+                float swirlPull = (1.6f + 6.0f * k) + speed * (1.35f * k);
+                Vector3 acc = radial * radialPull + tangent * swirlPull;
+                v += acc * dt;
+                speed = v.magnitude;
+
+                if (dist < 0.095f && speed > 0.45f)
+                {
+                    Vector3 orbitalDir = (radial * 0.68f + tangent * 0.73f).normalized;
+                    Vector3 targetVel = orbitalDir * (speed * 0.84f);
+                    v = Vector3.Lerp(v, targetVel, dt * 5.8f);
+                    speed = v.magnitude;
+                }
+            }
+            v.y = 0f;
+            b.vel = v;
+        }
+
+        private static void ApplyRailRubIfSliding(ref VirtualBall b, float R, PhysicsConfig config, float dt)
+        {
+            float speed = b.vel.magnitude;
+            if (speed <= 1e-4f) return;
+
+            // Khớp với BallController.ApplyRailSlidingDragIfTouching khi bi lăn song song sát băng thẳng (trong 3mm)
+            const float a = 0.002f;
+            float shortHalfZ = TableWrapper.ShortCushionHalfSpanZ - a;
+            float touchThresh = R + 0.003f;
+            bool touchingStraightRail = false;
+            Vector3 pos = b.pos;
+
+            if (Mathf.Abs(pos.z) <= shortHalfZ)
+            {
+                if ((pos.x - TableWrapper.FootCushionX <= touchThresh && -b.vel.x < 0.02f) ||
+                    (TableWrapper.HeadCushionX - pos.x <= touchThresh && b.vel.x < 0.02f))
+                {
+                    touchingStraightRail = true;
+                }
+            }
+            if (!touchingStraightRail)
+            {
+                bool inLongSpan = (pos.x >= -1.014f + a && pos.x <= -0.076f) || (pos.x >= 0.064f && pos.x <= 1.002f - a);
+                if (inLongSpan &&
+                    ((TableWrapper.CushionHalfWidth - pos.z <= touchThresh && b.vel.z < 0.02f) ||
+                     (pos.z - (-TableWrapper.CushionHalfWidth) <= touchThresh && -b.vel.z < 0.02f)))
+                {
+                    touchingStraightRail = true;
+                }
+            }
+
+            if (!touchingStraightRail) return;
+
+            float rScale = b.number == 0 ? simCueRollScale : (b.rollScale > 0f ? b.rollScale : 1f);
+            float railRubDecel = 0.008f * 9.81f * rScale * dt;
+            float newSpeed = Mathf.Max(0f, speed - railRubDecel);
+            Vector3 vSlip = new Vector3(b.vel.x + (b.ang.z * R), 0f, b.vel.z - (b.ang.x * R));
+            bool pureRolling = vSlip.magnitude <= 0.015f;
+            if (pureRolling && newSpeed < config.RestLinearThreshold)
+            {
+                b.vel = Vector3.zero;
+                b.ang = Vector3.zero;
+                return;
+            }
+            b.vel *= (newSpeed / speed);
+            if (pureRolling && R > 0.001f)
+            {
+                b.ang = new Vector3(b.vel.z / R, b.ang.y, -b.vel.x / R);
+            }
+        }
+
         /// <summary>
-        /// Chạy thử cú đánh với bước thời gian đúng bằng Time.fixedDeltaTime của engine và ghi lại
-        /// quỹ đạo của bi cái + bi đầu tiên bi cái chạm. Kiểm tra rơi lỗ ở VỊ TRÍ CUỐI MỖI BƯỚC giống PocketDetector.
+        /// Chạy thử cú đánh với bước thời gian chia nhỏ chống xuyên (anti-tunneling sub-stepping) và ghi lại
+        /// quỹ đạo của bi cái + bi đầu tiên bi cái chạm. Đồng bộ đầy đủ ma sát sát băng, tường Tuyệt Kỹ và Hố Đen Trọng Lực.
         /// </summary>
         /// <param name="cueIgnores">Bi Cái Bóng Ma: trả về true nếu bi cái đi xuyên qua quả bi này.</param>
+        /// <param name="captureSafetyScale">Tỷ lệ bán kính bắt bi (1.0 cho tia chính; &lt; 1.0 cho tia kiểm thử độ chắc chắn).</param>
         public static bool SimulateOracleShot(
             Vector3 shotDirection, float power01, Vector2 cueContact01, float cueElevationDeg,
             BallManager ballManager, PhysicsConfig config,
             System.Func<BallController, bool> cueIgnores,
-            OracleSimResult result)
+            OracleSimResult result,
+            float captureSafetyScale = 1f)
         {
             if (result == null) return false;
             result.Clear();
@@ -952,6 +1060,8 @@ namespace Game.Billiards.Physics
                 }
             }
             CollectSkillWalls();
+            simGravityWells.Clear();
+            CollectGravityWells?.Invoke(simGravityWells);
 
             var allBalls = ballManager.AllBalls;
             if (allBalls == null) return false;
@@ -971,6 +1081,7 @@ namespace Game.Billiards.Physics
                     pos = p, prevPos = p,
                     vel = Vector3.zero, prevVel = Vector3.zero,
                     ang = Vector3.zero, prevAng = Vector3.zero,
+                    rollScale = b.BallNumber == 0 ? BallController.SkillCueRollingScale : b.SkillRollingFrictionScale,
                     lastBallStep = -1, lastCushionStep = -1
                 };
                 if (b.BallNumber == 0) cueIdx = idx;
@@ -1015,11 +1126,12 @@ namespace Game.Billiards.Physics
             int tgtIdx = -1;
 
             float dt = Time.fixedDeltaTime > 0.0005f ? Time.fixedDeltaTime : 0.01f;
-            simDt = dt;
             int maxSteps = Mathf.CeilToInt(7f / dt);
             float eBall = Mathf.Clamp(config.BallRestitution, 0.5f, 1f);
             float triggerRadius = 2f * R + 0.0028f;
             float triggerRadiusSq = triggerRadius * triggerRadius;
+            float maxAllowedDisp = R * 0.45f; // Tối đa ~1.28cm mỗi bước con -> triệt tiêu xuyên má lỗ / mũi băng / bi cản ở lực mạnh!
+            int subStepId = 0;
 
             float prevRollScale = simCueRollScale;
             simCueRollScale = BallController.SkillCueRollingScale;
@@ -1027,123 +1139,148 @@ namespace Game.Billiards.Physics
             {
                 for (int step = 1; step <= maxSteps; step++)
                 {
-                    bool anyMoving = false;
+                    float maxSpeedSq = 0f;
                     for (int i = 0; i < ballCount; i++)
                     {
                         if (!simBalls[i].active) continue;
-                        ApplyClothSpinStep(ref simBalls[i], config, dt);
-                        if (simBalls[i].vel.sqrMagnitude > 1e-7f || simBalls[i].ang.sqrMagnitude > 1e-5f) anyMoving = true;
-                        simBalls[i].prevPos = simBalls[i].pos;
-                        simBalls[i].prevVel = simBalls[i].vel;
-                        simBalls[i].prevAng = simBalls[i].ang;
+                        float s2 = simBalls[i].vel.sqrMagnitude;
+                        if (s2 > maxSpeedSq) maxSpeedSq = s2;
                     }
-                    if (!anyMoving) break;
+                    float maxDisp = Mathf.Sqrt(maxSpeedSq) * dt;
+                    int subSteps = maxDisp > maxAllowedDisp ? Mathf.Clamp(Mathf.CeilToInt(maxDisp / maxAllowedDisp), 2, 6) : 1;
+                    float subDt = dt / subSteps;
+                    simDt = subDt;
 
-                    for (int i = 0; i < ballCount; i++)
+                    bool anyMovingOuter = false;
+                    for (int sub = 0; sub < subSteps; sub++)
                     {
-                        if (!simBalls[i].active) continue;
-                        simBalls[i].pos += simBalls[i].vel * dt;
-                    }
-
-                    // Va chạm bi-bi (TOI) giống BallController.HandleBallCollisionResponse
-                    for (int i = 0; i < ballCount; i++)
-                    {
-                        if (!simBalls[i].active) continue;
-                        for (int j = i + 1; j < ballCount; j++)
+                        subStepId++;
+                        bool anyMoving = false;
+                        for (int i = 0; i < ballCount; i++)
                         {
-                            if (!simBalls[j].active) continue;
-                            if ((i == cueIdx || j == cueIdx) && cueIgnores != null)
+                            if (!simBalls[i].active) continue;
+                            ApplyClothSpinStep(ref simBalls[i], config, subDt);
+                            ApplyGravityWellsStep(ref simBalls[i], subDt);
+                            if (simBalls[i].vel.sqrMagnitude > 1e-7f || simBalls[i].ang.sqrMagnitude > 1e-5f) anyMoving = true;
+                            simBalls[i].prevPos = simBalls[i].pos;
+                            simBalls[i].prevVel = simBalls[i].vel;
+                            simBalls[i].prevAng = simBalls[i].ang;
+                        }
+                        if (!anyMoving) break;
+                        anyMovingOuter = true;
+
+                        for (int i = 0; i < ballCount; i++)
+                        {
+                            if (!simBalls[i].active) continue;
+                            simBalls[i].pos += simBalls[i].vel * subDt;
+                        }
+
+                        // Va chạm bi-bi (TOI) giống BallController.HandleBallCollisionResponse
+                        for (int i = 0; i < ballCount; i++)
+                        {
+                            if (!simBalls[i].active) continue;
+                            for (int j = i + 1; j < ballCount; j++)
                             {
-                                var other = simBallRefs[i == cueIdx ? j : i];
-                                if (other != null && cueIgnores(other)) continue;
-                            }
-
-                            Vector3 diffCurr = simBalls[i].pos - simBalls[j].pos; diffCurr.y = 0f;
-                            Vector3 diffPrev = simBalls[i].prevPos - simBalls[j].prevPos; diffPrev.y = 0f;
-                            if (diffCurr.sqrMagnitude > triggerRadiusSq && diffPrev.sqrMagnitude > triggerRadiusSq) continue;
-
-                            bool before = simBalls[i].lastBallStep == step;
-                            ResolvePairCollision(ref simBalls[i], ref simBalls[j], step, dt, R, eBall, config);
-                            if (before || simBalls[i].lastBallStep != step) continue;
-
-                            // Có va chạm thực sự giữa i và j trong bước này
-                            Vector3 ci = lastPairContact1, cj = lastPairContact2;
-                            if (i == cueIdx || j == cueIdx)
-                            {
-                                int otherIdx = i == cueIdx ? j : i;
-                                Vector3 cueC = i == cueIdx ? ci : cj;
-                                Vector3 othC = i == cueIdx ? cj : ci;
-                                if (!cueTrack.done) AddTrackPoint(cueTrack, cueC, simBalls[cueIdx].vel, false);
-                                if (tgtIdx < 0)
+                                if (!simBalls[j].active) continue;
+                                if ((i == cueIdx || j == cueIdx) && cueIgnores != null)
                                 {
-                                    tgtIdx = otherIdx;
-                                    result.TargetBallNumber = simBalls[otherIdx].number;
-                                    result.GhostPos = cueC;
-                                    result.TargetStartPos = othC;
-                                    result.CuePreContactCount = result.CuePts.Count;
-                                    InitTrack(tgtTrack, result.TgtPts, result.TgtBounces, othC, simBalls[otherIdx].vel);
-                                    continue;
+                                    var other = simBallRefs[i == cueIdx ? j : i];
+                                    if (other != null && cueIgnores(other)) continue;
+                                }
+
+                                Vector3 diffCurr = simBalls[i].pos - simBalls[j].pos; diffCurr.y = 0f;
+                                Vector3 diffPrev = simBalls[i].prevPos - simBalls[j].prevPos; diffPrev.y = 0f;
+                                if (diffCurr.sqrMagnitude > triggerRadiusSq && diffPrev.sqrMagnitude > triggerRadiusSq) continue;
+
+                                bool before = simBalls[i].lastBallStep == subStepId;
+                                ResolvePairCollision(ref simBalls[i], ref simBalls[j], subStepId, subDt, R, eBall, config);
+                                if (before || simBalls[i].lastBallStep != subStepId) continue;
+
+                                // Có va chạm thực sự giữa i và j trong bước con này
+                                Vector3 ci = lastPairContact1, cj = lastPairContact2;
+                                if (i == cueIdx || j == cueIdx)
+                                {
+                                    int otherIdx = i == cueIdx ? j : i;
+                                    Vector3 cueC = i == cueIdx ? ci : cj;
+                                    Vector3 othC = i == cueIdx ? cj : ci;
+                                    if (!cueTrack.done) AddTrackPoint(cueTrack, cueC, simBalls[cueIdx].vel, false);
+                                    if (tgtIdx < 0)
+                                    {
+                                        tgtIdx = otherIdx;
+                                        result.TargetBallNumber = simBalls[otherIdx].number;
+                                        result.GhostPos = cueC;
+                                        result.TargetStartPos = othC;
+                                        result.CuePreContactCount = result.CuePts.Count;
+                                        InitTrack(tgtTrack, result.TgtPts, result.TgtBounces, othC, simBalls[otherIdx].vel);
+                                        continue;
+                                    }
+                                }
+                                if (tgtIdx >= 0 && !tgtTrack.done && (i == tgtIdx || j == tgtIdx))
+                                {
+                                    Vector3 tC = i == tgtIdx ? ci : cj;
+                                    AddTrackPoint(tgtTrack, tC, simBalls[tgtIdx].vel, false);
+                                    if (!result.TargetHitOtherBall)
+                                    {
+                                        result.TargetHitOtherBall = true;
+                                        result.TargetSecondContactPos = tC;
+                                    }
                                 }
                             }
-                            if (tgtIdx >= 0 && !tgtTrack.done && (i == tgtIdx || j == tgtIdx))
+                        }
+
+                        // Băng thẳng + 12 má lỗ + tường Tuyệt Kỹ + ma sát cọ thành băng
+                        for (int i = 0; i < ballCount; i++)
+                        {
+                            if (!simBalls[i].active || simBalls[i].vel.sqrMagnitude < 1e-7f) continue;
+                            ResolveCushionAndJawCollisions(ref simBalls[i], subStepId, R, config);
+                            if (simBalls[i].lastCushionStep != subStepId) ResolveSkillWallCollisions(ref simBalls[i], subStepId, R, config);
+
+                            if (simBalls[i].lastCushionStep == subStepId)
                             {
-                                Vector3 tC = i == tgtIdx ? ci : cj;
-                                AddTrackPoint(tgtTrack, tC, simBalls[tgtIdx].vel, false);
-                                if (!result.TargetHitOtherBall)
-                                {
-                                    result.TargetHitOtherBall = true;
-                                    result.TargetSecondContactPos = tC;
-                                }
+                                if (i == cueIdx && !cueTrack.done) AddTrackPoint(cueTrack, lastCushionContact, simBalls[i].vel, true);
+                                else if (i == tgtIdx && !tgtTrack.done) AddTrackPoint(tgtTrack, lastCushionContact, simBalls[i].vel, true);
+                            }
+                            else
+                            {
+                                ApplyRailRubIfSliding(ref simBalls[i], R, config, subDt);
                             }
                         }
+
+                        // Kiểm tra rơi lỗ tại vị trí cuối bước con (giống PocketDetector)
+                        for (int i = 0; i < ballCount; i++)
+                        {
+                            if (!simBalls[i].active) continue;
+                            if (!TryCheckOracleCapture(ref simBalls[i], simBallRefs[i], captureSafetyScale, out int pId)) continue;
+
+                            Vector3 capPos = simBalls[i].pos;
+                            simBalls[i].active = false;
+                            simBalls[i].vel = Vector3.zero;
+                            simBalls[i].ang = Vector3.zero;
+                            Vector3 pc = new Vector3(pocketCentersXZ[pId].x, capPos.y, pocketCentersXZ[pId].y);
+                            if (i == cueIdx && !cueTrack.done)
+                            {
+                                cueTrack.pts.Add(capPos);
+                                cueTrack.done = true;
+                                result.CuePocketId = pId;
+                                result.CuePocketPos = pc;
+                            }
+                            else if (i == tgtIdx && !tgtTrack.done)
+                            {
+                                tgtTrack.pts.Add(capPos);
+                                tgtTrack.done = true;
+                                result.TgtPocketId = pId;
+                                result.TgtPocketPos = pc;
+                            }
+                        }
+
+                        // Theo dõi đổi hướng (cong do xoáy / Hố Đen) và điểm dừng
+                        UpdateTrackFree(cueTrack, ref simBalls[cueIdx], subStepId);
+                        if (tgtIdx >= 0) UpdateTrackFree(tgtTrack, ref simBalls[tgtIdx], subStepId);
+
+                        if (cueTrack.done && (tgtIdx < 0 || tgtTrack.done)) break;
                     }
 
-                    // Băng thẳng + 12 má lỗ + tường Tuyệt Kỹ
-                    for (int i = 0; i < ballCount; i++)
-                    {
-                        if (!simBalls[i].active || simBalls[i].vel.sqrMagnitude < 1e-7f) continue;
-                        ResolveCushionAndJawCollisions(ref simBalls[i], step, R, config);
-                        if (simBalls[i].lastCushionStep != step) ResolveSkillWallCollisions(ref simBalls[i], step, R, config);
-
-                        if (simBalls[i].lastCushionStep == step)
-                        {
-                            if (i == cueIdx && !cueTrack.done) AddTrackPoint(cueTrack, lastCushionContact, simBalls[i].vel, true);
-                            else if (i == tgtIdx && !tgtTrack.done) AddTrackPoint(tgtTrack, lastCushionContact, simBalls[i].vel, true);
-                        }
-                    }
-
-                    // Kiểm tra rơi lỗ tại VỊ TRÍ CUỐI BƯỚC (giống PocketDetector.OnTriggerStay)
-                    for (int i = 0; i < ballCount; i++)
-                    {
-                        if (!simBalls[i].active) continue;
-                        if (!TryCheckOracleCapture(ref simBalls[i], simBallRefs[i], out int pId)) continue;
-
-                        Vector3 capPos = simBalls[i].pos;
-                        simBalls[i].active = false;
-                        simBalls[i].vel = Vector3.zero;
-                        simBalls[i].ang = Vector3.zero;
-                        Vector3 pc = new Vector3(pocketCentersXZ[pId].x, capPos.y, pocketCentersXZ[pId].y);
-                        if (i == cueIdx && !cueTrack.done)
-                        {
-                            cueTrack.pts.Add(capPos);
-                            cueTrack.done = true;
-                            result.CuePocketId = pId;
-                            result.CuePocketPos = pc;
-                        }
-                        else if (i == tgtIdx && !tgtTrack.done)
-                        {
-                            tgtTrack.pts.Add(capPos);
-                            tgtTrack.done = true;
-                            result.TgtPocketId = pId;
-                            result.TgtPocketPos = pc;
-                        }
-                    }
-
-                    // Theo dõi đổi hướng (cong do xoáy) và điểm dừng
-                    UpdateTrackFree(cueTrack, ref simBalls[cueIdx], step);
-                    if (tgtIdx >= 0) UpdateTrackFree(tgtTrack, ref simBalls[tgtIdx], step);
-
-                    // Dừng khi bi cái và bi mục tiêu đều đã dừng / rơi lỗ
+                    if (!anyMovingOuter) break;
                     if (cueTrack.done && (tgtIdx < 0 || tgtTrack.done)) break;
                 }
             }
@@ -1205,10 +1342,11 @@ namespace Game.Billiards.Physics
             }
         }
 
-        private static bool TryCheckOracleCapture(ref VirtualBall b, BallController bRef, out int capturedPocketId)
+        private static bool TryCheckOracleCapture(ref VirtualBall b, BallController bRef, float captureSafetyScale, out int capturedPocketId)
         {
             Vector2 ballXZ = new Vector2(b.pos.x, b.pos.z);
             float speed = b.vel.magnitude;
+            float scale = Mathf.Clamp(captureSafetyScale, 0.75f, 1.0f);
             for (int p = 0; p < 6; p++)
             {
                 if (bRef != null && PocketDetector.SkillPocketBlocked != null && PocketDetector.SkillPocketBlocked(p, bRef)) continue;
@@ -1219,7 +1357,7 @@ namespace Game.Billiards.Physics
                 float effective = Mathf.Max(minCap, baseCap - 0.008f * Mathf.Max(0f, speed - 2f));
                 if (bRef != null && PocketDetector.SkillCaptureBonus != null)
                     effective += Mathf.Max(0f, PocketDetector.SkillCaptureBonus(p, bRef));
-                if (dist <= effective)
+                if (dist <= effective * scale)
                 {
                     capturedPocketId = p;
                     return true;
