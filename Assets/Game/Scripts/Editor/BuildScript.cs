@@ -472,9 +472,9 @@ namespace Game.Billiards.Editor
                 {
                     PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, ScriptingImplementation.IL2CPP);
                 }
-                PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Standalone, Il2CppCompilerConfiguration.Release);
+                PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Standalone, Il2CppCompilerConfiguration.Master);
                 PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Standalone, ManagedStrippingLevel.Low);
-                Debug.Log("<color=cyan>[BuildScript] Đã tự động kích hoạt IL2CPP (Release) để chống dịch ngược mã nguồn!</color>");
+                Debug.Log("<color=cyan>[BuildScript] Đã tự động kích hoạt IL2CPP (Master + Stripping Low an toàn cho HDRP) để tối ưu tốc độ & chống dịch ngược mã nguồn!</color>");
             }
             else
             {
@@ -674,12 +674,17 @@ namespace Game.Billiards.Editor
             }
             finally
             {
-                photonSettings.AppSettings.AppIdRealtime = origRealtime;
-                photonSettings.AppSettings.AppIdVoice = origVoice;
-                EditorUtility.SetDirty(photonSettings);
-                AssetDatabase.SaveAssets();
-                AssetDatabase.ImportAsset(settingsPath, ImportAssetOptions.ForceSynchronousImport);
-                Debug.Log($"<color=green>[BuildScript] Đã khôi phục PhotonServerSettings.asset về cặp AppId Public (itch.io): PUN={origRealtime}, Voice={origVoice}</color>");
+                // BuildPipeline.BuildPlayer gọi Resources.UnloadUnusedAssets() nên phải nạp lại asset trước khi khôi phục
+                var reloaded = AssetDatabase.LoadAssetAtPath<Photon.Pun.ServerSettings>(settingsPath);
+                if (reloaded != null && reloaded.AppSettings != null)
+                {
+                    reloaded.AppSettings.AppIdRealtime = origRealtime;
+                    reloaded.AppSettings.AppIdVoice = origVoice;
+                    EditorUtility.SetDirty(reloaded);
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.ImportAsset(settingsPath, ImportAssetOptions.ForceSynchronousImport);
+                    Debug.Log($"<color=green>[BuildScript] Đã khôi phục PhotonServerSettings.asset về cặp AppId Public (itch.io): PUN={origRealtime}, Voice={origVoice}</color>");
+                }
             }
         }
 

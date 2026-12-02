@@ -29,6 +29,9 @@ namespace Game.Billiards.UI
         private float startTime;
         private float fade = 0f;
         private bool fadingOut;
+        private int lastStatusIdx = -1;
+        private int lastDotCount = -1;
+        private static readonly string[] DotFrames = { ".", "..", "..." };
 
         private static readonly string[] StatusVi =
         {
@@ -188,10 +191,15 @@ namespace Game.Billiards.UI
             if (bar != null)
             {
                 bar.Tick(t);
-                string[] st = Vi ? StatusVi : StatusEn;
                 int idx = progress >= 0.999f ? 4 : Mathf.Min(3, (int)(progress * 4f));
-                string dots = idx == 4 ? "" : new string('.', 1 + (int)(t * 2.5f) % 3);
-                bar.Status.text = st[idx] + dots;
+                int dotIdx = idx == 4 ? -1 : (int)(t * 2.5f) % 3;
+                if (idx != lastStatusIdx || dotIdx != lastDotCount)
+                {
+                    lastStatusIdx = idx;
+                    lastDotCount = dotIdx;
+                    string[] st = Vi ? StatusVi : StatusEn;
+                    bar.Status.text = dotIdx < 0 ? st[idx] : (st[idx] + DotFrames[dotIdx]);
+                }
             }
 
             // bokeh bay lên + nhấp nháy

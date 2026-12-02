@@ -6441,6 +6441,7 @@ namespace Game.Billiards.Skills
     {
         private Vector3 baseLocalPos;
         private bool initialized;
+        private UnityEngine.Camera cachedCam;
 
         private void LateUpdate()
         {
@@ -6452,7 +6453,9 @@ namespace Game.Billiards.Skills
             float bob = 0.0035f * Mathf.Sin(Time.time * 3.6f);
             transform.localPosition = new Vector3(baseLocalPos.x, baseLocalPos.y + bob, baseLocalPos.z);
 
-            var cam = UnityEngine.Camera.main;
+            if (cachedCam == null || !cachedCam.isActiveAndEnabled)
+                cachedCam = UnityEngine.Camera.main;
+            var cam = cachedCam;
             if (cam != null)
             {
                 Vector3 toCam = cam.transform.position - transform.position;
@@ -6633,6 +6636,8 @@ namespace Game.Billiards.Skills
         private readonly MeshRenderer[] wispRenderers = new MeshRenderer[SmokeWispCount];
         private MaterialPropertyBlock wispProps;
         private readonly HashSet<int> triggeredBallIds = new HashSet<int>();
+        private BallController[] cachedBalls;
+        private UnityEngine.Camera cachedCam;
         private Color colMint;
         private Color colIce;
         private Color colWhite;
@@ -6641,6 +6646,8 @@ namespace Game.Billiards.Skills
         {
             ctrl = controller;
             cueBall = cue;
+            cachedBalls = FindObjectsOfType<BallController>();
+            cachedCam = UnityEngine.Camera.main;
             colWhite = whiteCol;
             colMint = mintCol;
             colIce = iceCol;
@@ -6748,7 +6755,9 @@ namespace Game.Billiards.Skills
             // Kiểm tra khoảnh khắc Bi Cái lăn xuyên qua lòng viên bi đối thủ khi đang bắn
             if (ctrl != null && ctrl.IsShotInFlight && cueBall != null && UI.AimGuide.IgnoreBallPredicate != null)
             {
-                var allBalls = FindObjectsOfType<BallController>();
+                if (cachedBalls == null || cachedBalls.Length == 0)
+                    cachedBalls = FindObjectsOfType<BallController>();
+                var allBalls = cachedBalls;
                 Vector3 cuePos = cueBall.transform.position;
                 const float passRadius = 0.054f; // ~ 2 * BallRadius
                 for (int i = 0; i < allBalls.Length; i++)
@@ -6778,7 +6787,9 @@ namespace Game.Billiards.Skills
         private void UpdateCueSmokeWisps()
         {
             float t = Time.time;
-            var cam = UnityEngine.Camera.main;
+            if (cachedCam == null || !cachedCam.isActiveAndEnabled)
+                cachedCam = UnityEngine.Camera.main;
+            var cam = cachedCam;
             Vector3 camPos = cam != null ? cam.transform.position : (transform.position + new Vector3(0f, 1f, -1f));
 
             for (int i = 0; i < SmokeWispCount; i++)
