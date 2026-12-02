@@ -28,5 +28,11 @@ MonoBehaviour:
   backgroundMusicClip: {fileID: 8300000, guid: c123456789abcdef0123456789abcde2, type: 3}
   backgroundMusicClip2: {fileID: 8300000, guid: 8bcc6b5a4aac6704bb12815b3a08db9a,
     type: 3}
+  backgroundMusicClip3: {fileID: 8300000, guid: 529afb77dfd421b4b9c987a604464375,
+    type: 3}
+  backgroundMusicClip4: {fileID: 8300000, guid: 709bed464d4a44940aff2c30a152575d,
+    type: 3}
+  backgroundMusicClip5: {fileID: 8300000, guid: baa8fe17a90870a41bc7b7eb9915ecc1,
+    type: 3}
   minPitch: 0.94
   maxPitch: 1.06

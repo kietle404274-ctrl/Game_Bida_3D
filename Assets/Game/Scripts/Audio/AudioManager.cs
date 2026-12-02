@@ -280,7 +280,7 @@ namespace Game.Billiards.Audio
 
         public void SetMusicTrack(int trackIndex)
         {
-            selectedMusicTrack = Mathf.Clamp(trackIndex, 0, 1);
+            selectedMusicTrack = Mathf.Clamp(trackIndex, 0, AudioLibrary.MusicTrackCount - 1);
             PlayerPrefs.SetInt("Music_Track", selectedMusicTrack);
             PlayerPrefs.Save();
             PlayMusic();
@@ -306,7 +306,7 @@ namespace Game.Billiards.Audio
             masterVolume = PlayerPrefs.GetFloat("Volume_Master", 1.0f);
             musicVolume = PlayerPrefs.GetFloat("Volume_Music", 0.8f);
             sfxVolume = PlayerPrefs.GetFloat("Volume_SFX", 1.0f);
-            selectedMusicTrack = Mathf.Clamp(PlayerPrefs.GetInt("Music_Track", 0), 0, 1);
+            selectedMusicTrack = Mathf.Clamp(PlayerPrefs.GetInt("Music_Track", 0), 0, AudioLibrary.MusicTrackCount - 1);
 
             ApplyVolumes();
         }

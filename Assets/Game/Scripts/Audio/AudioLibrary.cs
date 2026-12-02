@@ -46,12 +46,23 @@ namespace Game.Billiards.Audio
         [Tooltip("Âm thanh tương tác nút bấm UI")]
         [SerializeField] private AudioClip buttonClickClip;
 
+        public const int MusicTrackCount = 5;
+
         [Header("Music")]
         [Tooltip("Nhạc nền 1 của trò chơi (Nhac_nen)")]
         [SerializeField] private AudioClip backgroundMusicClip;
 
         [Tooltip("Nhạc nền 2 của trò chơi (Nhac_nen_2)")]
         [SerializeField] private AudioClip backgroundMusicClip2;
+
+        [Tooltip("Nhạc nền 3 của trò chơi (Nhac_nen_3 — Cyber Esports 128 BPM)")]
+        [SerializeField] private AudioClip backgroundMusicClip3;
+
+        [Tooltip("Nhạc nền 4 của trò chơi (Nhac_nen_4 — Epic Cinematic 112 BPM)")]
+        [SerializeField] private AudioClip backgroundMusicClip4;
+
+        [Tooltip("Nhạc nền 5 của trò chơi (Nhac_nen_5 — Stylish Billiards Groove 118 BPM)")]
+        [SerializeField] private AudioClip backgroundMusicClip5;
 
         [Header("Pitch Variation Settings")]
         [Range(0.8f, 1.2f)]
@@ -114,18 +125,42 @@ namespace Game.Billiards.Audio
         public AudioClip ButtonClickClip => buttonClickClip;
         public AudioClip BackgroundMusicClip => backgroundMusicClip;
         public AudioClip BackgroundMusicClip2 => backgroundMusicClip2;
+        public AudioClip BackgroundMusicClip3 => backgroundMusicClip3;
+        public AudioClip BackgroundMusicClip4 => backgroundMusicClip4;
+        public AudioClip BackgroundMusicClip5 => backgroundMusicClip5;
 
         public AudioClip GetMusicClip(int index)
         {
-            if (index == 1)
+            switch (index)
             {
+                case 1:
 #if UNITY_EDITOR
-                if (backgroundMusicClip2 == null)
-                {
-                    backgroundMusicClip2 = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_2.mp3");
-                }
+                    if (backgroundMusicClip2 == null)
+                        backgroundMusicClip2 = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_2.mp3");
 #endif
-                if (backgroundMusicClip2 != null) return backgroundMusicClip2;
+                    if (backgroundMusicClip2 != null) return backgroundMusicClip2;
+                    break;
+                case 2:
+#if UNITY_EDITOR
+                    if (backgroundMusicClip3 == null)
+                        backgroundMusicClip3 = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_3.mp3");
+#endif
+                    if (backgroundMusicClip3 != null) return backgroundMusicClip3;
+                    break;
+                case 3:
+#if UNITY_EDITOR
+                    if (backgroundMusicClip4 == null)
+                        backgroundMusicClip4 = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_4.mp3");
+#endif
+                    if (backgroundMusicClip4 != null) return backgroundMusicClip4;
+                    break;
+                case 4:
+#if UNITY_EDITOR
+                    if (backgroundMusicClip5 == null)
+                        backgroundMusicClip5 = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_5.mp3");
+#endif
+                    if (backgroundMusicClip5 != null) return backgroundMusicClip5;
+                    break;
             }
 #if UNITY_EDITOR
             if (backgroundMusicClip == null)

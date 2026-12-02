@@ -751,6 +751,8 @@ namespace Game.Billiards.Skills
                 slotCard.sprite = SkillDefinitions.CardSprite(me.Skill);
                 slotCard.preserveAspect = true;
                 SkillLocalization.AttachOrUpdateCardOverlay(slotCard, me.Skill);
+                // Đảm bảo lớp tối hồi chiêu + số lượt màu vàng luôn nằm TRÊN CÙNG (không bị LocalizedCardOverlay che mất!)
+                if (slotCooldownMask != null) slotCooldownMask.transform.SetAsLastSibling();
 
                 int myTrapRem = ctrl.TrapRemainingOf(local);
                 bool usable = ctrl.CanLocalActivateNow();

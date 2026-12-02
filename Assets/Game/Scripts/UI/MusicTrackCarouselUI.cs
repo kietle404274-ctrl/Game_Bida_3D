@@ -13,7 +13,7 @@ namespace Game.Billiards.UI
     /// </summary>
     public class MusicTrackCarouselUI : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
-        private const int TrackCount = 2;
+        private const int TrackCount = AudioLibrary.MusicTrackCount;
         private const float SlideDuration = 0.22f;
 
         private RectTransform viewportRt;
@@ -208,9 +208,8 @@ namespace Game.Billiards.UI
 
         private static string GetTrackTitle(int index)
         {
-            return index == 1
-                ? LocalizationManager.Get("music_track_2", "Nhạc nền 2")
-                : LocalizationManager.Get("music_track_1", "Nhạc nền 1");
+            int clamped = Mathf.Clamp(index, 0, TrackCount - 1) + 1;
+            return LocalizationManager.Get($"music_track_{clamped}", $"Nhạc nền {clamped}");
         }
 
         public void SyncFromSettings(bool animateIfChanged = false)

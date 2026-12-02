@@ -745,6 +745,8 @@ namespace Game.Billiards.Skills
 
             overlayRoot = new GameObject("LocalizedCardOverlay", typeof(RectTransform));
             overlayRoot.transform.SetParent(transform, false);
+            // Luôn xếp làm con đầu tiên để mọi lớp phủ trạng thái (như CdMask / số hồi chiêu vàng) hiển thị đè lên trên
+            overlayRoot.transform.SetAsFirstSibling();
             var rt = (RectTransform)overlayRoot.transform;
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
@@ -754,22 +756,22 @@ namespace Game.Billiards.Skills
             // 1. Ô thời điểm dùng (y: 0.896 .. 0.935, x: 0.150 .. 0.850)
             timingText = CreateBox("TimingBox", rt,
                 new Vector2(0.150f, 0.896f), new Vector2(0.850f, 0.935f),
-                new Color(0.094f, 0.047f, 0.031f, 1f), SkillUiKit.AmberBright, 6, 14, FontStyle.Bold);
+                new Color(0.094f, 0.047f, 0.031f, 1f), SkillUiKit.AmberBright, 4, 14, FontStyle.Bold);
 
             // 2. Ô hồi chiêu (y: 0.516 .. 0.565, x: 0.335 .. 0.665)
             cdText = CreateBox("CdBox", rt,
                 new Vector2(0.335f, 0.516f), new Vector2(0.665f, 0.565f),
-                new Color(0.145f, 0.065f, 0.024f, 1f), SkillUiKit.Cream, 6, 13, FontStyle.Bold);
+                new Color(0.145f, 0.065f, 0.024f, 1f), SkillUiKit.Cream, 4, 13, FontStyle.Bold);
 
             // 3. Ô tên lá bài (y: 0.390 .. 0.480, x: 0.106 .. 0.894)
             titleText = CreateBox("TitleBox", rt,
                 new Vector2(0.106f, 0.390f), new Vector2(0.894f, 0.480f),
-                new Color(0.215f, 0.082f, 0.027f, 1f), Color.white, 9, 21, FontStyle.Bold);
+                new Color(0.215f, 0.082f, 0.027f, 1f), Color.white, 5, 21, FontStyle.Bold);
 
             // 4. Ô mô tả chi tiết (y: 0.080 .. 0.340, x: 0.108 .. 0.892)
             descText = CreateBox("DescBox", rt,
                 new Vector2(0.108f, 0.080f), new Vector2(0.892f, 0.340f),
-                new Color(0.075f, 0.031f, 0.014f, 1f), new Color(0.98f, 0.96f, 0.92f, 1f), 9, 20, FontStyle.Bold);
+                new Color(0.075f, 0.031f, 0.014f, 1f), new Color(0.98f, 0.96f, 0.92f, 1f), 5, 20, FontStyle.Bold);
         }
 
         private static Text CreateBox(string name, RectTransform parent, Vector2 anchorMin, Vector2 anchorMax,
@@ -791,8 +793,8 @@ namespace Game.Billiards.Skills
             var trt = (RectTransform)txtGo.transform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
-            trt.offsetMin = new Vector2(4f, 2f);
-            trt.offsetMax = new Vector2(-4f, -2f);
+            trt.offsetMin = new Vector2(2f, 1f);
+            trt.offsetMax = new Vector2(-2f, -1f);
 
             var t = txtGo.GetComponent<Text>();
             t.font = SkillUiKit.DefaultFont;

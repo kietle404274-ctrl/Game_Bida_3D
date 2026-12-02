@@ -591,9 +591,15 @@ namespace Game.Billiards.Editor
 
             AssetDatabase.ImportAsset("Assets/Game/Audio/Tieng_Vo_Tay_1.mp3", ImportAssetOptions.ForceSynchronousImport);
             AssetDatabase.ImportAsset("Assets/Game/Audio/Tieng_Thua_Game.mp3", ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset("Assets/Game/Audio/Nhac_nen_3.mp3", ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset("Assets/Game/Audio/Nhac_nen_4.mp3", ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset("Assets/Game/Audio/Nhac_nen_5.mp3", ImportAssetOptions.ForceSynchronousImport);
 
             AudioClip bgm1 = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen.mp3");
             AudioClip bgm2 = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_2.mp3");
+            AudioClip bgm3 = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_3.mp3");
+            AudioClip bgm4 = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_4.mp3");
+            AudioClip bgm5 = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Nhac_nen_5.mp3");
             AudioClip foul = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Tieng_That_Vong.mp3");
             AudioClip rackWin = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Tieng_Vo_Tay_1.mp3");
             AudioClip rackLose = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Game/Audio/Tieng_Thua_Game.mp3");
@@ -610,6 +616,9 @@ namespace Game.Billiards.Editor
                 bool changed = false;
                 changed |= AssignClipProp(so, "backgroundMusicClip", bgm1);
                 changed |= AssignClipProp(so, "backgroundMusicClip2", bgm2);
+                changed |= AssignClipProp(so, "backgroundMusicClip3", bgm3);
+                changed |= AssignClipProp(so, "backgroundMusicClip4", bgm4);
+                changed |= AssignClipProp(so, "backgroundMusicClip5", bgm5);
                 changed |= AssignClipProp(so, "foulClip", foul);
                 changed |= AssignClipProp(so, "rackWinClip", rackWin);
                 changed |= AssignClipProp(so, "rackLoseClip", rackLose);
