@@ -57,11 +57,10 @@ namespace Game.Billiards.Core
 
         private static readonly byte[] ProductBytes =
         {
-            0x80, 0x4E, 0x91, 0x05, 0xF8, 0xA2, 0xAE, 0x27, 0xE1, 0x18, 0x96, 0x0B, 0xAE, 0xBE, 0x25, 0xB8,
-            0x38, 0xFD, 0x9B, 0x09, 0x1B, 0xFE, 0x59, 0x01
+            0x80, 0xFD, 0x55, 0x05, 0xEF, 0xA6, 0x2E, 0xEF, 0x2E, 0x18, 0x61, 0xDF
         };
 
-        private const string ExpectedFingerprintSha256 = "0C18043C77D499D0E0C700071A08C6E657AAC37E882581A0FB3AAD8BC448E5F0";
+        private const string ExpectedFingerprintSha256 = "36B121263CEF6E20374E7CBCE084B1947D23A45320BD2F6AE89565A8D693561A";
 
         private static AuthorCopyrightGuard instance;
         private static bool verifiedOnce;
