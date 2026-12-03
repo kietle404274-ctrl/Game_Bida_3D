@@ -3,14 +3,16 @@
 
 - **Tên đề tài / Sản phẩm**: Game Bida 8 Bi 3D Trực Tuyến, Tuyệt Kỹ Siêu Năng Lực & Trí Tuệ Nhân Tạo — **Cơ Thủ Đại Chiến (Cue Clash 3D)**
 - **Tác giả / MSSV / Đơn vị**: **Lê Vũ Kiệt** — MSSV `1150080100` — **Trường Đại học Tài nguyên và Môi trường TP. Hồ Chí Minh**
-- **Phiên bản & Định danh phát hành**: `v1.0.0` (`com.CueClashStudio.CoThuDaiChien` — Windows Desktop 64-bit / **IL2CPP Release** / itch.io Ready / Nhãn độ tuổi `12+`)
-- **Nền tảng phát triển**: Unity 2022.3.62f3 LTS (High Definition Render Pipeline — HDRP) — Biên dịch mã máy Native C++ (`GameAssembly.dll`)
+- **Phiên bản & Định danh phát hành**: `v1.0.0` (`com.CueClashStudio.CueClash3D` — ProductName `Cue Clash 3D` — Windows Desktop 64-bit / **IL2CPP Master + Incremental GC** / Đã phát hành chính thức trên `itch.io` / Nhãn độ tuổi `12+`)
+- **Nền tảng phát triển**: Unity 2022.3.62f3 LTS (High Definition Render Pipeline — HDRP) — Biên dịch mã máy Native C++ (`GameAssembly.dll` — cấu hình **IL2CPP Master**)
 - **Ngôn ngữ lập trình**: C# (.NET Standard 2.1)
 - **Công nghệ mạng & Đàm thoại**: **Photon Unity Networking 2 (PUN 2)**, **Photon Voice 2 v2.65 (Opus 48 kHz / 64 kbps + WebRTC Audio DSP)** & **Photon Realtime Cloud** (Tách riêng 2 môi trường 20 CCU độc lập: Public itch.io & Demo Bảo Vệ Đồ Án)
 - **Đường dẫn mã nguồn**: `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Code\Game_Bida_3D`
 - **Đường dẫn tài liệu dự án**: `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\TaiLieu`
-- **Đường dẫn bản Build Public (itch.io)**: `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build\Co_Thu_Dai_Chien.exe` (`193.75 MB`)
-- **Đường dẫn bản Build Bảo Vệ Đồ Án**: `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build_Baove_Demo\Co_Thu_Dai_Chien.exe` (`193.78 MB`)
+- **Đường dẫn bản Build Public (itch.io)**: `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build\Cue_Clash_3D.exe` (`193.61 MB`)
+- **Đường dẫn bản Build Bảo Vệ Đồ Án**: `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build_Baove_Demo\Cue_Clash_3D.exe` (`193.61 MB`)
+- **Trang phát hành chính thức (`itch.io`)**: `https://kietle404274gmailcom.itch.io/cue-clash`
+- **Video Trailer chính thức (`1080p 60fps`)**: `https://youtu.be/nlqTPiNkDMA`
 
 ---
 
@@ -32,7 +34,7 @@ Game **Cơ Thủ Đại Chiến (Cue Clash 3D)** là một trò chơi mô phỏn
 
 ### 1.1. Phân hệ Khởi động (Boot Splash Screen) & Khởi tạo Hệ thống
 - **Màn hình chào, Logo Thương Hiệu 3D & Nhãn Độ Tuổi `12+` (`BootSplashUI`, `BrandLogoUI`, `AgeRatingBadgeUI`, `LoadingScreen`)**:
-  - Hiển thị biểu tượng **Logo 3D chân thực mẫu 2A** (`brand_logo_vi.png`: **CƠ THỦ – ĐẠI CHIẾN** cho tiếng Việt; `brand_logo_intl.png`: **CUE – CLASH 3D** cho 6 ngôn ngữ quốc tế, độ phân giải `1280×236` sắc nét không nén, bỏ thanh phụ phía dưới để tối giản hiện đại), kèm thanh tiến trình nạp dữ liệu (`LoadingBar`) mượt mà.
+  - Hiển thị biểu tượng **Logo 3D chân thực mẫu 2A** (`brand_logo_vi.png`: **CƠ THỦ – ĐẠI CHIẾN** cho tiếng Việt; `brand_logo_intl.png`: **CUE – CLASH 3D** cho 6 ngôn ngữ quốc tế, độ phân giải `1280×236` sắc nét không nén, bỏ thanh phụ phía dưới để tối giản hiện đại; `BrandLogoUI` tái sử dụng trực tiếp đối tượng `LogoArtwork` và `ClashCoreAura` sẵn có nhằm chống chồng chữ khi chuyển ngôn ngữ VI ↔ EN), kèm thanh tiến trình nạp dữ liệu (`LoadingBar`) mượt mà.
   - Hiển thị **Huy hiệu Phân loại Độ tuổi `12+`** (`AgeRatingBadgeUI` + `age_badge_12plus.png`) trên màn hình khởi động và Sảnh chính, đồng bộ với biểu tượng ứng dụng `AppIcon.png` (`1024×1024`, Kiểu A2 gắn nhãn `12+` ở góc dưới-phải).
   - Tự động chuẩn hóa thương hiệu qua `BrandingSanitizer` và `LocalizationManager` (loại bỏ hoàn toàn chữ `"WPA"` khỏi chuỗi giao diện người chơi trên cả 7 ngôn ngữ để đảm bảo an toàn nhãn hiệu khi phát hành quốc tế trên `itch.io`).
   - Màn hình chuyển cảnh bất đồng bộ giữa Sảnh và Trận đấu (`ShowForLobby`, `ShowForOfflineMatch`, `ShowForOnlineMatch`) đồng bộ tiến độ nạp Scene giữa cả 2 máy khi đấu Online.
@@ -61,11 +63,11 @@ Game **Cơ Thủ Đại Chiến (Cue Clash 3D)** là một trò chơi mô phỏn
     - **Chế độ Hiển thị**: Chuyển đổi linh hoạt giữa **Toàn màn hình (`FullScreenWindow`)** và **Cửa sổ (`Windowed` — hỗ trợ kéo giãn kích thước tự do)**.
     - **Độ phân giải Màn hình**: Tự động quét danh sách độ phân giải phần cứng của màn hình người chơi (`Screen.resolutions`, tối thiểu `1024×576`, lọc trùng lặp tần số quét) để áp dụng ngay lập tức.
 - **Trình phát Nhạc nền Đa bài hát, Thông tin Bản quyền & Ủng Hộ Tác Giả (`MusicTrackCarouselUI`, `CreditsModal`, `SupportDonateUI`)**:
-  - Cho phép chuyển đổi qua lại giữa 4 bản nhạc nền BGM chất lượng cao hoặc tắt/bật nhạc ngay trong Cài đặt.
+  - Cho phép chuyển đổi qua lại giữa **5 bản nhạc nền BGM đầy đủ lặp liền mạch (Seamless Loop)** (`Nhac_nen.mp3` → `Nhac_nen_5.mp3`, dịch tên đầy đủ 7 ngôn ngữ) hoặc tắt/bật nhạc ngay trong Cài đặt.
   - Tích hợp nút **Bản quyền (`CREDITS`)** ngay trong bảng Cài đặt, mở hộp thoại vinh danh thông tin Đồ án, Công nghệ Engine/Mạng, Tài nguyên 3D thương mại (Unity Asset Store EULA) và Âm nhạc/SFX bản quyền hợp lệ (Pixabay Content License).
   - Tích hợp nút **Ủng Hộ Tác Giả (`DONATE` / `ỦNG HỘ TÁC GIẢ`)** hình bình hành nghiêng nổi bật tại góc dưới-phải Sảnh chính (`SupportDonateUI`), dịch đầy đủ **7 ngôn ngữ**. Khi bấm mở hộp thoại hình bình hành đồng bộ phong cách Esports hiển thị thông tin tác giả (**Lê Vũ Kiệt**), **Mã VietQR Vietcombank** thực (`qr_vcb_donate.png`, STK `1032886439` — CN Thủ Thiêm) và thông tin **PayPal quốc tế** (`kietle404274@gmail.com`) kèm nút **Sao chép Email 1 chạm** & **Mở trang PayPal**.
 - **Hỗ trợ Đa ngôn ngữ Tức thì 7 Thứ Tiếng — Mặc định Tiếng Anh Quốc Tế (`LocalizationManager` & `SkillLocalization`)**:
-  - Khởi chạy lần đầu mặc định **Tiếng Anh (`GameLanguage.English`)** chuẩn phát hành toàn cầu trên `itch.io`, đồng thời cho phép chuyển đổi tức thì giữa **7 ngôn ngữ** cho toàn bộ giao diện Sảnh, Luật chơi, Cài đặt, Bản quyền, Ủng hộ tác giả, Giấy chứng nhận tác quyền, Cảnh báo mạng, Thư viện Tuyệt Kỹ, Bảng thống kê và HUD trong trận mà không cần khởi động lại game:
+  - Khởi chạy lần đầu mặc định **Tiếng Anh (`GameLanguage.English`)** chuẩn phát hành toàn cầu trên `itch.io`, đồng thời cho phép chuyển đổi tức thì giữa **7 ngôn ngữ** (`395` khóa dịch không trùng lặp) cho toàn bộ giao diện Sảnh, Luật chơi, Cài đặt, Bản quyền, Ủng hộ tác giả, Giấy chứng nhận tác quyền, Cảnh báo mạng, Thư viện Tuyệt Kỹ, Bảng thống kê, Bảng chọn tâm bi (`CueBallSpinWidgetUI` — `ĐIỂM CƠ [J]` / `CUE SPIN [J]`) và HUD trong trận mà không cần khởi động lại game:
     1. **Tiếng Anh (`EN - English` — Mặc định)**
     2. **Tiếng Việt (`VI - Tiếng Việt`)**
     3. **Tiếng Pháp (`FR - Français`)**
@@ -106,7 +108,7 @@ Hệ thống Tuyệt Kỹ là điểm nhấn sáng tạo đột phá của dự 
 | **#04** | **Cú Đánh Siêu Thanh**<br>(`Overdrive`) | Cường hóa lượt đánh<br>(Trước khi bắn) | 2 lượt | Cường hóa cú đánh hiện tại: tăng `+65%` tốc độ bi cái, giảm `-70%` ma sát lăn trên mặt nỉ và truyền `+45%` xung lực xuyên phá sang viên bi mục tiêu đầu tiên, đi kèm **thước ngắm tia năng lượng plasma kép cam–vàng**, chuỗi mũi tên dẫn hướng động và vòng sóng âm bùng nổ. |
 | **#05** | **Bi Cái Bóng Ma**<br>(`PhantomCue`) | Cường hóa lượt đánh<br>(Trước khi bắn) | 4 lượt | Bi cái chuyển sang trạng thái bán trong suốt phát sáng xanh lam kèm làn khói ma mị và âm thanh kích hoạt đặc trưng, tạm thời tắt va chạm vật lý với toàn bộ bi của đối thủ và bi số 8 (`Physics.IgnoreCollision`), giúp bi cái đi xuyên qua bi chắn để chạm thẳng vào bi mục tiêu của mình. |
 | **#06** | **Phanh Từ Trường**<br>(`MagneticAnchor`) | Điều khiển bi cái<br>(Trước & Trong khi lăn) | 2 lượt | • **Bước 1**: Bấm phím **`F`** (hoặc click thẻ bài) khi đang ngắm để nạp từ trường.<br>• **Bước 2**: Sau khi đánh, bi cái **không** tự dừng khi chạm bi đầu tiên mà tiếp tục lăn tự do; người chơi **bấm phím `F` lần 2 bất kỳ lúc nào khi bi cái đang lăn** để kích hoạt xung phanh từ trường khóa cứng bi cái đứng yên ngay lập tức tại vị trí mong muốn (đồng bộ vị trí dừng chính xác tuyệt đối sang máy đối thủ qua `EVENT_SKILL_MANUAL_STOP = 126`). |
-| **#07** | **Mắt Thần Tiên Tri**<br>(`OracleSight`) | Nhãn thuật & Camera<br>(Trước khi bắn) | 2 lượt | • **Mô phỏng Vật lý Tất định 100% (`SimulateOracleShot`)**: Chạy mô phỏng từng bước thời gian `dt = 0.01s` có giải phương trình bậc 2 tìm thời điểm va chạm liên tục (**Continuous TOI**) cho cả va chạm bi–bi và va chạm bi–băng, hiển thị đường ngắm bật tối đa **5 băng**, quả cầu Ghost Ball và đường chạy thực tế của bi mục tiêu tới lỗ.<br>• **Pháp Trận Khóa Lỗ 3D (Nổi trên mặt băng `+6.4cm`)**: Tự động hiển thị ấn chú tại lỗ đích với 3 trạng thái: **Xanh Ngọc – Hoàng Kim** (chắc chắn vào lỗ), **Cam Hổ Phách** (cắt sát mép lỗ), và **Đỏ Tươi Cảnh Báo (`#FF0F0A`)** khi phát hiện bi cái sẽ rơi xuống lỗ (**Chết cái / Scratch**).<br>• **Biểu tượng Thần Nhãn (`OracleEyeEmblem`)**: Hiển thị con mắt thần phát sáng phía trên thẻ kỹ năng bên phải HUD, mống mắt đảo theo hướng ngắm cơ và chớp mắt tự nhiên.<br>• **Góc nhìn Thiên Nhãn (`[Ctrl]`)**: Nhấn phím **`Ctrl`** để bật/tắt góc nhìn thẳng đứng từ trần xuống toàn mặt bàn (bàn nằm ngang màn hình) với **Tâm Ngắm Ảo (`OracleReticle`)** di chuyển theo chuột ẩn, giúp căn các đường a-băng nhiều băng cực kỳ chuẩn xác. |
+| **#07** | **Mắt Thần Tiên Tri**<br>(`OracleSight`) | Nhãn thuật & Camera<br>(Trước khi bắn) | 2 lượt | • **Mô phỏng Vật lý Tất định Chống Xuyên Thấu (`SimulateOracleShot`)**: Chạy mô phỏng bước `dt = 0.01s` kết hợp **chia bước con động chống xuyên thấu (`2..6` substeps, mỗi bước `≤ 0.45R`)**, giải phương trình bậc 2 tìm thời điểm va chạm liên tục (**Continuous TOI**) cho cả va chạm bi–bi lẫn bi–băng, đồng bộ cả lực hút **Bẫy Trọng Trường (`GravityWell`)**, hệ số ma sát lăn kỹ năng (`SkillRollingFrictionScale`) và ma sát trượt sát thành băng — hiển thị đường ngắm bật tối đa **5 băng**, quả cầu Ghost Ball và đường chạy thực tế của bi mục tiêu tới lỗ.<br>• **Pháp Trận Khóa Lỗ 3D — 3 Trạng Thái Tách Biệt Rõ Ràng (Nổi trên mặt băng `+6.4cm`)**: Kiểm chứng độ chắc chắn bằng phép thử nhiễu `±0.25°`, `±3%` lực và vùng bắt lỗ `92%`, hiển thị 3 màu riêng biệt không pha trộn: **Xanh Ngọc – Hoàng Kim** (chắc chắn 100% vào lỗ), **Cam Hổ Phách thuần** (mỏng mép — có nguy cơ chạm hàm bật ra), và **Đỏ Tươi Nhấp Nháy (`#FF0F0A`)** cảnh báo **Chết Bi Cái / Scratch** (hiển thị **đồng thời** tại lỗ bi cái kể cả khi bi mục tiêu cũng vào lỗ).<br>• **Biểu tượng Thần Nhãn (`OracleEyeEmblem`) & Thẻ HUD Sạch Lớp Cooldown**: Hiển thị con mắt thần phát sáng phía trên thẻ kỹ năng bên phải HUD (mống mắt đảo theo hướng ngắm và chớp tự nhiên); lớp đếm lượt hồi chiêu luôn đặt cao hơn lớp phủ dịch thẻ bài để không bao giờ bị che số lượt hồi chiêu.<br>• **Góc nhìn Thiên Nhãn (`[Ctrl]`)**: Nhấn phím **`Ctrl`** để bật/tắt góc nhìn thẳng đứng từ trần xuống toàn mặt bàn (bàn nằm ngang màn hình) với **Tâm Ngắm Ảo (`OracleReticle`)** di chuyển theo chuột ẩn, giúp căn các đường a-băng nhiều băng cực kỳ chuẩn xác. |
 | **#08** | **Lỗ Hút Từ Tính**<br>(`MagneticPocket`) | Cường hóa 6 lỗ<br>(Trước khi bắn) | 3 lượt | • Kích hoạt **Bão Sấm Điện Từ (Electric Storm)** đồng thời trên cả **6 lỗ bida** trong suốt lượt đánh.<br>• **Vùng Quạt Từ Trường Động (`24cm`) dưới mặt nỉ**: Bao gồm vành biên kép kết hợp **hồ quang điện bò dọc vành `23.2cm`**, **4 tia sét xuyên tâm phóng liên tục trên mặt nỉ**, **tia quét Radar xoay tròn**, **3 đường sức từ xoắn ốc**, **6 vòng sóng hút gia tốc** và **2 làn mũi tên `>>>`** chỉ hướng hút về họng lỗ.<br>• **Vòng Nhẫn Năng Lượng Nổi (`+6.4cm`) & Sét 3D**: Vòng nhẫn tím–lam nổi trên mặt băng có 3 tia hồ quang bò quanh nhẫn và **2 kênh tia sét 3D đánh từ trên không xuống miệng lỗ**.<br>• **Tia Sét Bắt Giữ & Lồng Điện Ôm Bi**: Khi bi mục tiêu lăn vào vùng `24cm`, lỗ phóng **chùm 6 nhánh tia sét động** khóa vào bi và bao bọc bi bằng **lồng điện 4 vòng xoay 3D** kéo thẳng bi vào rọ (tuyệt đối **không hút bi cái**). |
 | **#09** | **Xung Kích Nổ Khuôn**<br>(`ShockwaveNova`) | Phá thế bi<br>(Trước khi bắn) | 3 lượt | Hiển thị **vòm cầu năng lượng bán nguyệt 3D** dự báo bán kính nổ `38cm` ngay tại tâm chạm Ghost Ball khi đang ngắm; ngay khoảnh khắc bi cái chạm viên bi đầu tiên, một vụ nổ vòm cầu xung kích đa tầng bùng phát đẩy văng các viên bi xung quanh để phá vỡ các cụm bi dính nhau. |
 | **#10** | **Màn Sương Ảo Ảnh**<br>(`MirageFog`) | Chế áp đối thủ<br>(Cuối lượt) | 3 lượt<br>*(Tồn tại 1 lượt)* | Bao phủ toàn bộ mặt bàn bida bằng lớp sương mù tím huyền ảo trong lượt kế tiếp của đối thủ, làm **tắt hoàn toàn thước ngắm Ghost Ball** của đối thủ và **giảm 40% thời gian suy nghĩ** của lượt đó. |
@@ -138,7 +140,7 @@ Hệ thống Tuyệt Kỹ là điểm nhấn sáng tạo đột phá của dự 
 - **Thanh Lực Kéo Cơ (`PowerBarUI` & `CueController`)**:
   - Kéo thanh trượt lực bên trái màn hình hoặc giữ phím `Space` để kéo lùi cây cơ 3D ra sau theo tỷ lệ lực `0% → 100%`, thả ra để cây cơ lao tới truyền xung lực vào bi cái.
 - **Chỉnh Tâm Đánh Áp-phê 2D (`CueBallContactSelector` & `CueBallSpinWidgetUI`)**:
-  - Bấm vào biểu tượng bi cái góc dưới phải (hoặc phím tắt) để mở bảng chọn điểm chạm đầu cơ trên mặt bi cái trong vòng tròn bán kính an toàn (`maxOffset = 0.8f`): **Topspin (Cu-lê)**, **Backspin (Trô)**, **Left/Right English (Áp-phê trái/phải)**.
+  - Bấm vào biểu tượng bi cái góc dưới phải (hoặc phím tắt **`[J]`**, bản địa hóa đầy đủ **7 ngôn ngữ** gồm `ĐIỂM CƠ [J]` / `CUE SPIN [J]`, tiêu đề popup & gợi ý thao tác) để mở bảng chọn điểm chạm đầu cơ trên mặt bi cái trong vòng tròn bán kính an toàn (`maxOffset = 0.8f`): **Topspin (Cu-lê)**, **Backspin (Trô)**, **Left/Right English (Áp-phê trái/phải)**.
 - **Chỉnh Góc Nâng Cơ 3D (`CueElevationSelector` & `CueElevationUI`)**:
   - Cho phép nâng đuôi cơ từ **`0°` đến `75°`** để thực hiện **Cú Nhảy Bi (Jump Shot)** vượt qua bi chắn hoặc **Cú Đánh Cong (Massé Shot)** uốn cong quỹ đạo bi cái trên mặt bàn.
 
@@ -150,6 +152,7 @@ Hệ thống Tuyệt Kỹ là điểm nhấn sáng tạo đột phá của dự 
 - **Va chạm Băng Đa Giác 18 Đoạn & Xung Lượng 3D Có Ma Sát (`TableWrapper` & `BallController`)**:
   - Bàn Bida được trích xuất biên dạng thành **6 đường gấp khúc đa giác 2D** (gồm mũi băng vát góc và thành băng phẳng).
   - Khi bi chạm băng, hệ thống giải **Phương trình bậc 2 Thời điểm va chạm liên tục (Continuous Time-Of-Impact — `TryComputeCushionToiPosition`)** để đưa tâm bi về đúng vị trí cách mặt băng `1` bán kính tại thời điểm chạm `tHit ∈ [0, dt]`, áp dụng xung lượng 3D có ma sát Coulomb tại mũi băng (`ComputeCushionBounceImpulseStatic`), rồi cho bi lăn tiếp phần thời gian còn lại `dt - tHit`. Cơ chế này giúp đường bật băng (a-băng) không bị sai số phụ thuộc khung hình và khớp 100% với thước ngắm của **Mắt Thần Tiên Tri**.
+  - **Chống lỗi bi lăn sát băng không dừng (`HandleCushionCollisionResponse` & `ApplyRailSlidingDragIfTouching`)**: Tách biệt hoàn toàn phản hồi giữa `OnCollisionEnter` và `OnCollisionStay` (không ghi đè lại `rb.velocity = prevVelocity` khi vận tốc pháp tuyến `vn < 0.02f` lúc bi trượt dọc mép băng), bổ sung khôi phục vận tốc sau va chạm cạnh ảo (`RestoreVelocityAfterGhostEdgeHit`) và lực cản ma sát trượt sát thành băng để bi lăn nhẹ men theo băng giảm tốc rồi dừng tự nhiên giống thực tế 100%.
 - **Hiệu ứng Vật lý Lỗ Bida (`PocketDetector`)**:
   - Tự động phát hiện khi tâm bi vượt qua mép lỗ, tạo lực hút trọng trường kéo bi rơi nghiêng vào lòng rọ thay vì biến mất đột ngột.
 
@@ -225,16 +228,16 @@ Hệ thống Tuyệt Kỹ là điểm nhấn sáng tạo đột phá của dự 
 
 ---
 
-### 1.13. Bảo Vệ Bản Quyền 3 Lớp (Chống Đạo Nhái IL2CPP), Đóng Gói 2 Môi Trường (Public / Bảo Vệ) & Tối Ưu Bộ Nhớ (`Zero Mesh Leak`)
-- **Hệ thống Bảo vệ Bản quyền & Chống Đạo Nhái 3 Lớp (`AuthorCopyrightGuard.cs` & `IL2CPP Release`)**:
-  - **Lớp 1 — Biên dịch Mã Máy Native C++ (`IL2CPP Release`)**: Chuyển đổi toàn bộ mã nguồn C# sang mã máy nhị phân `GameAssembly.dll` (`~32.84 MB`), loại bỏ hoàn toàn `Assembly-CSharp.dll` dạng IL nên **không thể dịch ngược mã nguồn bằng `dnSpy` hay `ILSpy`**. Tích hợp tệp bảo vệ phản chiếu [`Assets/Game/link.xml`](Assets/Game/link.xml) bảo toàn trọn vẹn các assembly `Assembly-CSharp`, `PhotonUnityNetworking`, `PhotonRealtime`, `Photon3Unity3D`, `PhotonVoice`, `PhotonVoice.API`, `PhotonVoice.Unity`, `PhotonVoice.PUN`.
-  - **Lớp 2 — Mã Hóa Metadata (XOR + Salt) & Kiểm Tra Toàn Vẹn Runtime (`Integrity Guard`)**: Lưu ẩn danh tính tác giả (**Lê Vũ Kiệt** | MSSV `1150080100` | **Trường Đại học Tài nguyên và Môi trường TP. Hồ Chí Minh**, vân tay `SHA-256: 0C18043C...`) dưới dạng mảng byte mã hóa; tự động kiểm tra toàn vẹn `companyName`, `productName` và chữ ký ảnh logo `brand_logo_vi`/`intl` (`1280×236`) lúc khởi chạy — tự động khóa chế độ Online PvP nếu bị sửa đổi trái phép và đính kèm vân tay `1.0.0-0c18043c` vào `PhotonNetwork.GameVersion`.
+### 1.13. Bảo Vệ Bản Quyền 3 Lớp (Chống Đạo Nhái IL2CPP Master), Đóng Gói 2 Môi Trường (Public / Bảo Vệ) & Tối Ưu Bộ Nhớ (`Incremental GC` + `Zero Mesh Leak`)
+- **Hệ thống Bảo vệ Bản quyền & Chống Đạo Nhái 3 Lớp (`AuthorCopyrightGuard.cs` & `IL2CPP Master`)**:
+  - **Lớp 1 — Biên dịch Mã Máy Native C++ Tối Ưu Cao Nhất (`IL2CPP Master`)**: Chuyển đổi toàn bộ mã nguồn C# sang mã máy nhị phân `GameAssembly.dll` (`~38.74 MB`, mức tối ưu **Master** + bật **Incremental GC** chống giật khung hình GC spike, đồng thời dọn sạch `53.7 MB` demo/thư viện SDK thừa và khử cấp phát bộ nhớ trên hot-path), loại bỏ hoàn toàn `Assembly-CSharp.dll` dạng IL nên **không thể dịch ngược mã nguồn bằng `dnSpy` hay `ILSpy`**. Tích hợp tệp bảo vệ phản chiếu [`Assets/Game/link.xml`](Assets/Game/link.xml) bảo toàn trọn vẹn các assembly `Assembly-CSharp`, `PhotonUnityNetworking`, `PhotonRealtime`, `Photon3Unity3D`, `PhotonVoice`, `PhotonVoice.API`, `PhotonVoice.Unity`, `PhotonVoice.PUN`.
+  - **Lớp 2 — Mã Hóa Metadata (XOR + Salt) & Kiểm Tra Toàn Vẹn Runtime (`Integrity Guard`)**: Lưu ẩn danh tính tác giả (**Lê Vũ Kiệt** | MSSV `1150080100` | **Trường Đại học Tài nguyên và Môi trường TP. Hồ Chí Minh**, `productName = "Cue Clash 3D"`, vân tay `SHA-256: 36B12126...`) dưới dạng mảng byte mã hóa; tự động kiểm tra toàn vẹn `companyName`, `productName` và chữ ký ảnh logo `brand_logo_vi`/`intl` (`1280×236`) lúc khởi chạy — tự động khóa chế độ Online PvP nếu bị sửa đổi/đổi tên trái phép và đính kèm vân tay `1.0.0-36b12126` vào `PhotonNetwork.GameVersion`.
   - **Lớp 3 — Giấy Chứng Nhận Tác Quyền Chính Chủ Bí Mật (`Ctrl + Shift + Alt + K`)**: Tổ hợp phím bí mật mở popup hình bình hành viền vàng kim (hỗ trợ đủ 7 ngôn ngữ) chứng minh trực tiếp quyền tác giả và trạng thái toàn vẹn ngay trong bản `.exe` trước hội đồng bảo vệ.
 - **Chiến Lược Đóng Gói 2 Môi Trường Độc Lập (`BuildScript.cs` — Public itch.io vs Demo Bảo Vệ Đồ Án)**:
-  - Để đảm bảo buổi bảo vệ đồ án **không bao giờ bị ảnh hưởng bởi giới hạn 20 CCU** ngay cả khi bản `itch.io` đông người chơi cùng lúc, kịch bản [`BuildScript.cs`](Assets/Game/Scripts/Editor/BuildScript.cs) hỗ trợ 2 lệnh đóng gói riêng biệt với 2 cặp AppId Photon (PUN + Voice) hoàn toàn tách biệt:
-    1. **Bản Public (`itch.io`)** — `Tools → Game → Build Windows Standalone Player (x64)` → xuất vào `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build\Co_Thu_Dai_Chien.exe` (`193.75 MB` sạch).
-    2. **Bản Demo Bảo Vệ Đồ Án (`Defense Build`)** — `Tools → Game → Build Defense Demo (Bao Ve Do An)` → tự động chuyển tạm sang cặp AppId riêng 20 CCU trống 100%, đóng gói vào `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build_Baove_Demo\Co_Thu_Dai_Chien.exe` (`193.78 MB` sạch) và tự động khôi phục `PhotonServerSettings.asset` về cặp Public trong khối `finally`.
-  - Trước khi build, `BuildScript` tự động kiểm tra tính hợp lệ của cả `AppIdRealtime` và `AppIdVoice`, tự dọn sạch thư mục thừa (`MonoBleedingEdge`, `*_BackUpThisFolder_ButDontShipItWithYourGame`, `*_BurstDebugInformation_DoNotShip`) và xuất kèm `CREDITS_AND_LICENSES.txt`.
+  - Để đảm bảo buổi bảo vệ đồ án **không bao giờ bị ảnh hưởng bởi giới hạn 20 CCU** ngay cả khi bản `itch.io` đông người chơi cùng lúc, kịch bản [`BuildScript.cs`](Assets/Game/Scripts/Editor/BuildScript.cs) hỗ trợ 2 lệnh đóng gói riêng biệt với 2 cặp AppId Photon (PUN + Voice) hoàn toàn tách biệt (đồng bộ tên sản phẩm quốc tế `Cue Clash 3D` và App ID `com.CueClashStudio.CueClash3D`):
+    1. **Bản Public (`itch.io`)** — `Tools → Game → Build Windows Standalone Player (x64)` → xuất vào `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build\Cue_Clash_3D.exe` (`193.61 MB` sạch — đã chính thức phát hành tại `https://kietle404274gmailcom.itch.io/cue-clash`).
+    2. **Bản Demo Bảo Vệ Đồ Án (`Defense Build`)** — `Tools → Game → Build Defense Demo (Bao Ve Do An)` → tự động chuyển tạm sang cặp AppId riêng 20 CCU trống 100%, đóng gói vào `D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build_Baove_Demo\Cue_Clash_3D.exe` (`193.61 MB` sạch) và tự động khôi phục `PhotonServerSettings.asset` về cặp Public trong khối `finally`.
+  - Trước khi build, `BuildScript` tự động kiểm tra tính hợp lệ của cả `AppIdRealtime` và `AppIdVoice`, tự dọn sạch file tên cũ (`Game_Bida_3D*`, `Co_Thu_Dai_Chien*`) và thư mục thừa (`MonoBleedingEdge`, `*_BackUpThisFolder_ButDontShipItWithYourGame`, `*_BurstDebugInformation_DoNotShip`) rồi xuất kèm `CREDITS_AND_LICENSES.txt`.
 - **Quản lý vòng đời bộ nhớ Hình học Thủ tục (`SkillFx.sharedMeshCache` & `ProceduralMeshOwner`) & Ổn định IL2CPP**:
   - Các lưới hình học cơ bản (`RingMesh`, `DiscMesh`, `QuadMesh`) được lưu trữ tái sử dụng qua bộ nhớ đệm tĩnh `sharedMeshCache`, trong khi các lưới biến thiên ngẫu nhiên (như khối tinh thể băng `IceWall`) được gắn thành phần `ProceduralMeshOwner` tự động giải phóng tài nguyên Native `Destroy(mesh)` trong `OnDestroy()`, đảm bảo không rò rỉ VRAM/RAM dù thi đấu liên tục hàng chục ván.
   - Toàn bộ luồng đổi lượt và cập nhật HUD sử dụng tham chiếu tĩnh đã cache (`NetworkMatchManager.Instance`, `GameplayHUD.Instance`), đồng thời toàn bộ tham chiếu `fileID` trong 3 Scene (`Boot.unity`, `Lobby.unity`, `Gameplay.unity`) đã được kiểm toán sạch 100% (`0` sai lệch kiểu) để vận hành tuyệt đối ổn định trên nền mã máy IL2CPP.
@@ -316,6 +319,8 @@ Phần này trình bày chi tiết từng bước (Step-by-Step) để tái hi�
     - Chính cơ chế này làm cho cú đánh **Trô (Backspin)** ban đầu lao về phía trước, sau khi chạm bi mục tiêu thì vận tốc tiến giảm xuống còn vận tốc xoáy ngược kéo viên bi cái giật lùi về sau!
   - **Trạng thái Lăn thuần túy (Rolling — khi `Length(V_contact) <= SlipThreshold`)**:
     - Bi lăn êm không trượt với hệ số cản lăn nhỏ (`Mu_Roll = 0.015`), giảm dần vận tốc và khóa vận tốc góc đồng bộ với vận tốc dài (`Omega = Cross(Up, V) / BallRadius`) cho đến khi `Length(V) < StopThreshold` thì đưa bi về trạng thái đứng yên hoàn toàn (`StopImmediately()`).
+  - **Xử lý bi lăn chậm áp sát thành băng (`OnCollisionEnter` vs `OnCollisionStay`)**:
+    - Khi bi lăn cực nhẹ dọc sát băng (`vn < 0.02f`), `OnCollisionStay` **không** ghi đè `rb.velocity = prevVelocity` (tránh vòng lặp khôi phục vận tốc vô hạn khiến bi lăn mãi không dừng), đồng thời áp dụng lực cản trượt sát mép băng (`ApplyRailSlidingDragIfTouching`) và khôi phục chuẩn sau va chạm cạnh ảo (`RestoreVelocityAfterGhostEdgeHit`).
 
 ---
 
@@ -336,11 +341,11 @@ Phần này trình bày chi tiết từng bước (Step-by-Step) để tái hi�
   - Hướng bay ban đầu của bi mục tiêu là pháp tuyến nối tâm `TargetFlyDir = Normalize(TargetPos - GhostBallPos)`, còn hướng tách tiếp tuyến của bi cái vuông góc 90° với `TargetFlyDir`.
 - **Bước 2: Mô phỏng vật lý tất định cho Mắt Thần Tiên Tri (`EightBallPocketPredictor.SimulateOracleShot`)**:
   - Khi người chơi bật **Mắt Thần Tiên Tri (`#07 - OracleSight`)**, nếu chỉ dùng tia phản xạ gương hình học đơn giản thì khi đánh mạnh hoặc đánh a-băng có ma sát và xoáy, bi thực tế sẽ đi lệch khỏi tia ngắm.
-  - Do đó, `SimulateOracleShot` khởi tạo một bản sao trạng thái vật lý ảo (`SimBall`) của bi cái và các bi trên bàn, truyền đúng vận tốc `V0` và vận tốc góc `Omega0` từ `ShotExecutor.ComputeInitialCueBallMotion` (có tính cả hệ số tăng lực nếu bật kèm `Overdrive`) rồi lặp từng bước thời gian `dt = Time.fixedDeltaTime (0.01s)`:
-    1. Trong mỗi bước `dt`, giải phương trình bậc 2 tìm thời điểm va chạm sớm nhất với 15 bi mục tiêu (`Continuous Ball-Ball TOI`) và với 18 đoạn băng (`TryComputeCushionToiPosition`).
-    2. Cập nhật ma sát trượt/lăn, áp-phê xoáy và phản xạ mặt băng bằng **chính các hàm tĩnh dùng chung với `BallController`** (`ComputeCushionBounceImpulseStatic`).
-    3. Ghi lại chuỗi tọa độ đường đi của bi cái (tối đa **5 lần bật băng**), vị trí chạm bi mục tiêu đầu tiên, quỹ đạo bi mục tiêu chạy tới lỗ (`ObjectBallPocketIndex`, `ObjectBallPocketMargin`), và kiểm tra xem bi cái sau va chạm có bị rơi xuống lỗ nào không (`CueBallScratch`, `CueBallScratchPocketIndex`).
-    4. Nhờ dùng chung 100% công thức và bước thời gian với `BallController`, đường ngắm Mắt Thần trùng khớp tuyệt đối với quỹ đạo bi lăn thực tế ở mọi mức lực và mọi góc đánh a-băng!
+  - Do đó, `SimulateOracleShot` khởi tạo một bản sao trạng thái vật lý ảo (`SimBall`) của bi cái và các bi trên bàn, truyền đúng vận tốc `V0` và vận tốc góc `Omega0` từ `ShotExecutor.ComputeInitialCueBallMotion` (có tính cả hệ số tăng lực nếu bật kèm `Overdrive`) rồi lặp từng bước thời gian `dt = Time.fixedDeltaTime (0.01s)` kết hợp **chia bước con động chống xuyên thấu (`2..6` substeps, mỗi bước dịch chuyển `≤ 0.45R`)**:
+    1. Trong mỗi bước con, giải phương trình bậc 2 tìm thời điểm va chạm sớm nhất với 15 bi mục tiêu (`Continuous Ball-Ball TOI`) và với 18 đoạn băng (`TryComputeCushionToiPosition`).
+    2. Cập nhật ma sát trượt/lăn, áp-phê xoáy, phản xạ mặt băng bằng **chính các hàm tĩnh dùng chung với `BallController`** (`ComputeCushionBounceImpulseStatic`), đồng thời đồng bộ cả lực hút **Bẫy Trọng Trường (`GravityWell`)**, `SkillRollingFrictionScale` và lực cản trượt sát băng.
+    3. Ghi lại chuỗi tọa độ đường đi của bi cái (tối đa **5 lần bật băng**), vị trí chạm bi mục tiêu đầu tiên, quỹ đạo bi mục tiêu chạy tới lỗ (`ObjectBallPocketIndex`, `ObjectBallPocketMargin`), kiểm chứng độ chắc chắn `oracleCertain` bằng phép thử nhiễu `±0.25°` góc / `±3%` lực / vùng bắt lỗ `92%`, và tách riêng cảnh báo **Chết Bi Cái (`CueBallScratch`, `CueBallScratchPocketIndex`)** hiển thị đồng thời màu đỏ nhấp nháy ngay cả khi bi mục tiêu cũng rơi lỗ.
+    4. Hiển thị **3 trạng thái Pháp Trận Khóa Lỗ 3D tách biệt hoàn toàn**: **Xanh Ngọc – Hoàng Kim** (Chắc chắn 100%), **Cam Hổ Phách thuần** (Mỏng mép / Nguy cơ trượt), và **Đỏ Tươi Cảnh Báo (`#FF0F0A`)** (Chết Bi Cái). Nhờ dùng chung 100% công thức, chia bước chống xuyên thấu và lực kỹ năng với `BallController`, đường ngắm Mắt Thần đạt độ tin cậy tuyệt đối ở mọi mức lực và mọi góc đánh a-băng!
 
 ---
 
@@ -398,8 +403,10 @@ Phần này trình bày chi tiết từng bước (Step-by-Step) để tái hi�
 ![Công thức 5: Hàm chấm điểm lợi ích (Utility Score) của Trí tuệ Nhân tạo](cong_thuc/formula_5_ai_utility.png)
 
 - Quét toàn bộ cặp `(Bi mục tiêu hợp lệ, Lỗ 0..5)`, kiểm tra góc cắt `< 78°` và hành lang không bị chắn (`PathClearanceChecker`).
+- **Tính lực đánh chuẩn theo vật lý 2 pha (`ShotCandidateGenerator.ComputeRequiredPotPower`)**: Thay vì ước lượng tuyến tính thô dễ làm AI đánh thiếu lực, hệ thống giải trực tiếp vận tốc cần thiết từ pha trượt → pha lăn, tính đủ suy hao góc cắt `cos(cutAngle)`, ảnh hưởng của độ xoáy trô (`Backspin`) và suy hao lệch tâm `offsetSpeedLoss` để đảm bảo bi mục tiêu luôn đủ lực lăn gọn tới họng lỗ.
+- **Giải điểm nảy băng vật lý 4 vòng lặp cho Bank Shot & Kick Shot (`SolveCushionBouncePoint` & `KickShotPlanner`)**: Chuẩn hóa dấu khoảng cách tới thành băng `distToRail` trong `GenerateBankCandidates` và tinh chỉnh điểm chạm băng qua 4 vòng lặp vật lý (tính tới hệ số đàn hồi & góc bật thực) thay vì phản xạ gương thuần túy.
 - Chấm điểm `TotalUtility` cho từng tổ hợp `(Lực, Tâm áp-phê)` dựa trên độ thẳng góc cắt, khoảng cách, độ rộng miệng lỗ, khả năng điều bi cái ra vị trí thuận lợi cho bi tiếp theo (`PositionPlayPredictor`) và phạt nặng nếu đường tách của bi cái có nguy cơ rơi xuống lỗ.
-- Nếu bị che chắn hoàn toàn (Snookered), dùng `KickShotPlanner` lấy đối xứng gương qua 4 thành băng để tìm đường đánh a-băng 1 băng hợp lệ.
+- **Cơ chế dự phòng thông minh (`GenerateFallbackShot`)**: Khi không tìm được đường ăn lỗ rõ ràng, AI ưu tiên đánh chạm trực tiếp bi mục tiêu hợp lệ ở dải lực an toàn (`0.34–0.56`) rồi mới dùng `SafetyShotGenerator` hoặc `KickShotPlanner` đánh bật 1 băng khi bị che chắn hoàn toàn (Snookered) — loại bỏ tình trạng AI đánh quá nhẹ hoặc bỏ lỡ bi mở.
 
 ---
 
@@ -428,7 +435,7 @@ Phần này trình bày chi tiết từng bước (Step-by-Step) để tái hi�
 
 ### A. Các thành phần tham gia
 1. [`OnlineVoiceChatManager.cs`](Assets/Game/Scripts/Network/OnlineVoiceChatManager.cs) & SDK **Photon Voice 2 v2.65** (`PunVoiceClient`, `Recorder`, `WebRtcAudioDsp`, `MicAmplifier`, `AudioChangesHandler`, `Speaker`) + 3 DLL native x64 (`AudioIn.dll`, `opus_egpv.dll`, `webrtc-audio.dll`).
-2. [`AuthorCopyrightGuard.cs`](Assets/Game/Scripts/Core/AuthorCopyrightGuard.cs), [`Assets/Game/link.xml`](Assets/Game/link.xml) & [`BuildScript.cs`](Assets/Game/Scripts/Editor/BuildScript.cs): Hệ thống chống đạo nhái 3 lớp, biên dịch mã máy IL2CPP Release và cơ chế tách 2 cặp AppId (Public itch.io vs Demo Bảo Vệ Đồ Án).
+2. [`AuthorCopyrightGuard.cs`](Assets/Game/Scripts/Core/AuthorCopyrightGuard.cs), [`Assets/Game/link.xml`](Assets/Game/link.xml) & [`BuildScript.cs`](Assets/Game/Scripts/Editor/BuildScript.cs): Hệ thống chống đạo nhái 3 lớp, biên dịch mã máy IL2CPP Master + Incremental GC và cơ chế tách 2 cặp AppId (Public itch.io vs Demo Bảo Vệ Đồ Án).
 3. [`BrandLogoUI.cs`](Assets/Game/Scripts/UI/BrandLogoUI.cs), [`AgeRatingBadgeUI.cs`](Assets/Game/Scripts/UI/AgeRatingBadgeUI.cs) & [`SupportDonateUI.cs`](Assets/Game/Scripts/UI/SupportDonateUI.cs): Nhận diện thương hiệu 3D mẫu 2A, huy hiệu `12+` và hộp thoại Ủng hộ tác giả (VietQR VCB + PayPal) 7 ngôn ngữ.
 
 ### B. Các bước thực hiện chi tiết
@@ -437,12 +444,12 @@ Phần này trình bày chi tiết từng bước (Step-by-Step) để tái hi�
   - Tạo đối tượng persistent (`DontDestroyOnLoad`) gắn `PunVoiceClient` (`UsePunAppSettings = true`, `UsePunAuthValues = true`, `AutoConnectAndJoin = true`) và gắn `SpeakerPrefab` là một GameObject template 2D ở trạng thái active (`AudioSource.spatialBlend = 0f`, `Speaker.PlayDelay = 120 ms`).
   - Tạo đối tượng con `PhotonVoiceRecorder` gắn lần lượt theo đúng thứ tự: `Recorder` (`Sampling48000`, `Frame20ms`, `Bitrate = 64000`, `MicType.Photon` + `UseMicrophoneTypeFallback = true`, `RecordWhenJoined = true`, `StopRecordingWhenPaused = false`) → `WebRtcAudioDsp` (`AEC = true`, `AecHighPass = true`, `HighPass = true`, `NoiseSuppressionLevel = High`, `AGC = true`, `AgcTargetLevel = 3`, `AgcLimiter = true`, `VAD = true`, `VadLikelihood = Moderate`) → `MicAmplifier` → `AudioChangesHandler`, sau đó đăng ký bằng `punVoiceClient.AddRecorder(voiceRecorder)`.
   - Đăng ký `SceneManager.sceneLoaded` để tự gắn lại `AudioOutCapture` cho AEC3 khi chuyển cảnh `Lobby ↔ Gameplay`; đăng ký `RemoteVoiceLink.FloatFrameDecoded` tính RMS/Peak qua trường `volatile` (thread-safe) cho đèn nháy icon Mic và tự gọi `punVoiceClient.Disconnect()` sau khi rời phòng để giải phóng slot CCU Voice.
-- **Bước 2: Thiết lập Bảo vệ Tác quyền 3 Lớp (`AuthorCopyrightGuard` & `IL2CPP Release`)**:
-  - Mã hóa chuỗi tác giả, MSSV, trường và vân tay `SHA-256` bằng khóa XOR + Salt trong `AuthorCopyrightGuard.cs`, kiểm tra toàn vẹn lúc khởi động (`companyName`, `productName`, `brand_logo_vi`/`intl` `1280×236`), gắn tổ hợp phím bí mật `Ctrl + Shift + Alt + K` hiển thị popup hình bình hành viền vàng kim (khớp góc chéo bằng công thức `delta = skew * (headerH / modalH)`).
-  - Trong `BuildScript.ConfigureScriptingBackendForSecurity()`, tự động phát hiện module Windows IL2CPP + MSVC C++ và chuyển sang `ScriptingImplementation.IL2CPP` + `Il2CppCompilerConfiguration.Release`, kết hợp tệp `Assets/Game/link.xml` giữ nguyên các assembly PUN 2 và Photon Voice 2 khỏi IL2CPP stripping.
+- **Bước 2: Thiết lập Bảo vệ Tác quyền 3 Lớp (`AuthorCopyrightGuard` & `IL2CPP Master`)**:
+  - Mã hóa chuỗi tác giả, MSSV, trường, `productName = "Cue Clash 3D"` và vân tay `SHA-256` (`36B12126...`) bằng khóa XOR + Salt trong `AuthorCopyrightGuard.cs`, kiểm tra toàn vẹn lúc khởi động (`companyName`, `productName`, `brand_logo_vi`/`intl` `1280×236`), gắn tổ hợp phím bí mật `Ctrl + Shift + Alt + K` hiển thị popup hình bình hành viền vàng kim (khớp góc chéo bằng công thức `delta = skew * (headerH / modalH)`).
+  - Trong `BuildScript.ConfigureScriptingBackendForSecurity()`, tự động phát hiện module Windows IL2CPP + MSVC C++ và chuyển sang `ScriptingImplementation.IL2CPP` + `Il2CppCompilerConfiguration.Master` kết hợp **Incremental GC**, đi kèm tệp `Assets/Game/link.xml` giữ nguyên các assembly PUN 2 và Photon Voice 2 khỏi IL2CPP stripping.
 - **Bước 3: Đóng gói tách biệt 2 môi trường Public (`itch.io`) & Bảo Vệ Đồ Án (`BuildDefenseDemo`)**:
-  - Giữ cặp AppId **Public** làm mặc định trong `PhotonServerSettings.asset` khi chạy `BuildWindowsStandalone()` (`Game_Build/`).
-  - Khi chạy `BuildDefenseDemo()` (`Game_Build_Baove_Demo/`), tạm hoán đổi `AppIdRealtime` và `AppIdVoice` sang cặp AppId riêng (trống 20/20 CCU), thực hiện build IL2CPP Release, rồi tự động khôi phục cặp AppId Public ngay trong khối `finally`.
+  - Giữ cặp AppId **Public** làm mặc định trong `PhotonServerSettings.asset` khi chạy `BuildWindowsStandalone()` (`Game_Build\Cue_Clash_3D.exe`).
+  - Khi chạy `BuildDefenseDemo()` (`Game_Build_Baove_Demo\Cue_Clash_3D.exe`), tạm hoán đổi `AppIdRealtime` và `AppIdVoice` sang cặp AppId riêng (trống 20/20 CCU), thực hiện build IL2CPP Master, tự dọn sạch file tên cũ (`Co_Thu_Dai_Chien*`, `Game_Bida_3D*`) rồi tự động khôi phục cặp AppId Public ngay trong khối `finally`.
 
 ---
 
@@ -452,12 +459,12 @@ Dự án **Cơ Thủ Đại Chiến (Cue Clash 3D)** tích hợp đồng bộ c�
 
 | Nhóm công nghệ | Công nghệ / Thư viện cụ thể | Vai trò và Ứng dụng trong dự án |
 | :--- | :--- | :--- |
-| **1. Game Engine & Ngôn ngữ** | **Unity 2022.3.62f3 LTS** + **C# (.NET Standard 2.1)** + **IL2CPP Release (`GameAssembly.dll`)** | Nền tảng lõi vận hành vòng đời game, biên dịch mã máy Native C++ chống dịch ngược mã nguồn (`dnSpy`/`ILSpy`) và bảo toàn hiệu năng thực thi. |
+| **1. Game Engine & Ngôn ngữ** | **Unity 2022.3.62f3 LTS** + **C# (.NET Standard 2.1)** + **IL2CPP Master + Incremental GC (`GameAssembly.dll`)** | Nền tảng lõi vận hành vòng đời game, biên dịch mã máy Native C++ mức tối ưu cao nhất (`Master`) chống dịch ngược (`dnSpy`/`ILSpy`) và bật **Incremental GC** chống giật khung hình. |
 | **2. Công nghệ Đồ họa 3D Đa cấu hình** | **High Definition Render Pipeline (HDRP 14.0.12)** + **Dynamic 3-Tier Quality Scaling** | Kết xuất ánh sáng vật lý PBR, phản xạ bóng gương trên 16 viên bi và đổ bóng mềm; tích hợp chuyển đổi nóng 3 mức `Performant / Balanced / High Fidelity` kèm độ phân giải động tối ưu cho cả PC Gaming lẫn Laptop iGPU. |
-| **3. Công nghệ Vật lý & Dự đoán** | **Unity PhysX (`100Hz`)** + **Continuous TOI Cushion/Ball Solver** + **Deterministic Step Simulator** | Kết hợp mô phỏng `100Hz` (`dt = 0.01s`), giải phương trình bậc 2 tìm thời điểm chạm liên tục (Continuous Time-Of-Impact) cho cả bi–bi và bi–băng, xung lượng 3D có ma sát Coulomb và bộ mô phỏng tất định cho Mắt Thần Tiên Tri. |
+| **3. Công nghệ Vật lý & Dự đoán** | **Unity PhysX (`100Hz`)** + **Continuous TOI Cushion/Ball Solver** + **Anti-Tunneling Sub-Step Oracle Simulator** | Kết hợp mô phỏng `100Hz` (`dt = 0.01s`), giải phương trình bậc 2 Continuous TOI cho bi–bi và bi–băng, chống lăn sát băng vô hạn (`ApplyRailSlidingDragIfTouching`), xung lượng 3D ma sát Coulomb và bộ mô phỏng Mắt Thần chia bước con động (`2..6` substeps) 3 trạng thái lỗ tách biệt. |
 | **4. Công nghệ Mạng & Điều tiết Đám mây** | **Photon Unity Networking 2 (PUN 2)** + **Smart 20-CCU Lifecycle & Dual-Environment AppId** | Quản lý ghép trận phòng thường (`POOL-XXXX`) và phòng Tuyệt Kỹ (`SKILL-XXXX`), truyền 29 mã sự kiện (`EventCode 101..129`), chặn sớm mất mạng (`No-Internet Guard`), tự thu hồi slot nhàn rỗi (`0s/20s`), xử lý đầy tải `MaxCcuReached` và tách riêng 2 cặp AppId (Public itch.io vs Demo Bảo Vệ Đồ Án). |
 | **5. Công nghệ Đàm thoại Giọng nói** | **Photon Voice 2 v2.65** + **Opus v1.6.1 (`48 kHz / 64 kbps / 20 ms`)** + **WebRTC Audio DSP (`AEC3 / NS / AGC / VAD`)** + **Native WASAPI (`AudioIn.dll`)** | Truyền giọng nói chất lượng cao ngang Discord qua phòng Voice độc lập (`{RoomName}_voice_`), khử vọng loa/nhạc nền bằng AEC3, lọc ồn quạt/phím mức High, cân bằng âm lượng có Limiter chống vỡ tiếng và tự giải phóng slot CCU Voice khi rời phòng. |
-| **6. Công nghệ Trí tuệ Nhân tạo (AI)** | **Utility-Based AI** + **Geometric Corridor Sweep** + **Lookahead Position Predictor** | AI tự động phân tích mặt bàn, quét hành lang va chạm hình học, dự đoán vị trí dừng bi cái cho lượt kế tiếp, lập kế hoạch đánh a-băng (Kick Shot) và đánh an toàn (Safety Shot). |
+| **6. Công nghệ Trí tuệ Nhân tạo (AI)** | **Physics-Based Utility AI** + **4-Iteration Bank/Kick Solver** + **Lookahead Position Predictor** | AI tính lực chuẩn theo vật lý 2 pha trượt–lăn (`ComputeRequiredPotPower`), quét hành lang va chạm hình học, giải điểm nảy băng vật lý 4 vòng lặp cho Bank/Kick Shot, điều bi cái cho lượt sau và ưu tiên đánh chạm trực tiếp dự phòng (`GenerateFallbackShot`). |
 | **7. Công nghệ VFX Thủ tục An toàn Bộ nhớ** | **Procedural Mesh/Texture Generator (`SkillFx`)** + **Shared Mesh Cache & `ProceduralMeshOwner`** | Tự động sinh tinh thể băng 3D (`IceWall`), ấn chú cổ ngữ, bão sấm điện từ 6 lỗ (`MagneticPocket`), vòm cầu xung kích (`ShockwaveNova`) và âm thanh tổng hợp (`SkillAudio`) hoàn toàn bằng C# với cơ chế chống rò rỉ Native Mesh 100%. |
 | **8. Công nghệ Giao diện, Thương hiệu & Đa ngôn ngữ** | **Unity uGUI** + **TextMeshPro** + **7-Language Engine (Mặc định Tiếng Anh + CJK Fallback)** + **Logo 3D / Nhãn `12+` / Donate Modal** | Thiết kế giao diện Esports hình bình hành khớp góc chính xác (`SkewedPanelGraphic`, `SlantedBarGraphic`, `CardShapeGraphic`, `OptionCarouselUI`), hỗ trợ 7 ngôn ngữ, huy hiệu Ping/FPS HUD, nhãn độ tuổi `12+` và hộp thoại Ủng hộ tác giả (VietQR VCB + PayPal). |
 | **9. Công nghệ Bảo mật, Tự động hóa & Đóng gói** | **AuthorCopyrightGuard (3-Layer Anti-Plagiarism)** + **`link.xml`** + **Unity Editor Scripting (`BuildScript`)** | Bảo vệ tác quyền 3 lớp (IL2CPP + XOR/Salt Integrity Check + Chứng nhận bí mật `Ctrl+Shift+Alt+K`), kiểm tra trước build (`AppIdRealtime` & `AppIdVoice`), tự đóng gói tách biệt 2 bản **Public (`itch.io`)** và **Bảo Vệ Đồ Án** kèm `CREDITS_AND_LICENSES.txt`. |
@@ -583,7 +590,7 @@ Dưới đây là sơ đồ và diễn giải chi tiết **5 luồng xử lý qu
 ## 5.1. Luồng Khởi Động Ứng Dụng, Áp Dụng Đồ Họa HDRP & Điều Hướng Sảnh Chính
 
 ```
-[Khởi chạy Co_Thu_Dai_Chien.exe]
+[Khởi chạy Cue_Clash_3D.exe]
        |
        v
 1. Khởi tạo Hệ thống & Nạp Scene "Boot.unity"
@@ -669,7 +676,7 @@ Dưới đây là sơ đồ và diễn giải chi tiết **5 luồng xử lý qu
        |-- Người chơi có thể bấm [F] kích hoạt Tuyệt Kỹ lượt đánh (OwnTurn):
        |     + Nếu là Mắt Thần Tiên Tri (#07):
        |         * Hiển thị biểu tượng Thần Nhãn (OracleEyeEmblem) trên HUD
-       |         * Vẽ đường tiên tri vật lý 5 băng + Pháp trận khóa lỗ (Xanh/Vàng/Cam hoặc Đỏ #FF0F0A nếu chết cái)
+       |         * Vẽ đường tiên tri vật lý 5 băng (chia bước con chống xuyên thấu) + 3 trạng thái Pháp trận tách biệt (Xanh Ngọc–Vàng 100% / Cam Thuần mỏng mép / Đỏ #FF0F0A chết cái hiển thị đồng thời)
        |         * Bấm [Ctrl] để chuyển sang góc nhìn Thiên Nhãn (OracleOverhead) ngắm bằng tâm ảo
        |     + Nếu là Lỗ Hút Từ Tính (#08): Kích hoạt Bão Sấm Điện Từ trên cả 6 lỗ bida
        |     + Nếu là Cú Đánh Siêu Thanh (#04): Bật thước ngắm năng lượng plasma kép cam-vàng
@@ -726,9 +733,9 @@ Dưới đây là sơ đồ và diễn giải chi tiết **5 luồng xử lý qu
        |
        v
 3. Sinh & Chấm điểm ứng viên cú đánh (ShotCandidateGenerator & UtilityEvaluator)
-       +-- [Có đường ăn trực tiếp]: Chọn phương án có điểm Utility cao nhất (kết hợp điều bi cái)
-       +-- [Không có đường ăn trực tiếp]: SafetyShotGenerator tính cú đánh mỏng giấu bi cái an toàn
-       +-- [Bị che khuất hoàn toàn (Snookered)]: KickShotPlanner lấy đối xứng gương đánh a-băng 1 băng
+       +-- [Có đường ăn trực tiếp / Bank Shot]: Tính lực theo vật lý 2 pha (ComputeRequiredPotPower) & giải điểm nảy băng 4 vòng lặp -> Chọn Utility cao nhất
+       +-- [Không có đường ăn rõ ràng]: GenerateFallbackShot ưu tiên đánh chạm trực tiếp bi hợp lệ ở lực 0.34–0.56 hoặc SafetyShotGenerator đánh an toàn
+       +-- [Bị che khuất hoàn toàn (Snookered)]: KickShotPlanner giải điểm nảy băng vật lý 4 vòng lặp đánh a-băng 1 băng
        |
        v
 4. Áp dụng sai số theo cấp độ khó (Dễ / Trung Bình / Khó) & Diễn hoạt kéo cơ thực thi cú đánh
@@ -779,7 +786,7 @@ Dưới đây là sơ đồ và diễn giải chi tiết **5 luồng xử lý qu
 ```
 Assets/Game/
 ├── link.xml                    # Bảo toàn assembly PUN 2, Photon Voice 2 & Assembly-CSharp khi biên dịch IL2CPP
-├── Audio/                      # Toàn bộ hiệu ứng âm thanh (SFX) và 4 bản nhạc nền (BGM) bản quyền Pixabay
+├── Audio/                      # Toàn bộ hiệu ứng âm thanh (SFX) và 5 bản nhạc nền đầy đủ (BGM 1..5 lặp liền mạch) bản quyền Pixabay
 ├── Materials/                  # Vật liệu vải nỉ bàn Bida (5 màu), vật liệu đường ngắm, bóng ma
 ├── Prefabs/
 │   └── Balls/                  # 16 Prefab bi Bida 3D chuẩn HDRP (GameBall_00 đến GameBall_15)
@@ -842,7 +849,7 @@ Assets/Game/
 | **UI** | [`NetworkStatusIndicatorUI.cs`](Assets/Game/Scripts/UI/NetworkStatusIndicatorUI.cs) | Huy hiệu hiển thị Ping (ms) & FPS thời gian thực trực tiếp trên `GameplayCanvas` góc trên-trái. |
 | **UI** | [`LobbyUIController.cs`](Assets/Game/Scripts/UI/LobbyUIController.cs) & [`OnlineRoomUI.cs`](Assets/Game/Scripts/UI/OnlineRoomUI.cs) | Điều khiển Sảnh chính, bộ đếm 20s nhả CCU, hộp thoại `NetworkAlertModal` (Mất mạng / Timeout 10s / Đầy 20 CCU `MaxCcuReached`) và bảng `CreditsModal`. |
 | **UI** | [`OptionCarouselUI.cs`](Assets/Game/Scripts/UI/OptionCarouselUI.cs) & [`SettingsUI.cs`](Assets/Game/Scripts/UI/SettingsUI.cs) | Thanh chọn vòng lặp tùy chỉnh Đồ họa HDRP, Chế độ cửa sổ, Độ phân giải và âm lượng Mic/Loa ngay ở Sảnh và trong trận. |
-| **Editor** | [`BuildScript.cs`](Assets/Game/Scripts/Editor/BuildScript.cs) | Kịch bản xuất bản **IL2CPP Release** tự kiểm tra `AppIdRealtime` & `AppIdVoice`, tách riêng 2 lệnh build **Public (`itch.io`)** và **Bảo Vệ Đồ Án (`Game_Build_Baove_Demo`)**, tự dọn thư mục thừa và sinh `CREDITS_AND_LICENSES.txt`. |
+| **Editor** | [`BuildScript.cs`](Assets/Game/Scripts/Editor/BuildScript.cs) | Kịch bản xuất bản **IL2CPP Master + Incremental GC** tự kiểm tra `AppIdRealtime` & `AppIdVoice`, đồng bộ tên `Cue Clash 3D` (`Cue_Clash_3D.exe`), tách riêng 2 lệnh build **Public (`itch.io`)** và **Bảo Vệ Đồ Án (`Game_Build_Baove_Demo`)**, tự dọn file tên cũ/thư mục thừa và sinh `CREDITS_AND_LICENSES.txt`. |
 
 ---
 
@@ -851,13 +858,13 @@ Assets/Game/
 ### Câu hỏi 1: Tại sao em không dùng hoàn toàn vật lý mặc định của Unity (PhysX MeshCollider) cho bàn Bida mà phải xây dựng hệ thống đa giác băng 2D (`TableWrapper`), ma sát kép và giải phương trình Thời điểm va chạm liên tục (Continuous TOI) trong `BallController`?
 - **Trả lời**:
   - Vật lý mặc định của Unity (`Rigidbody` + `MeshCollider`) chỉ hỗ trợ một hệ số ma sát động duy nhất và không mô phỏng được sự chuyển tiếp từ **Ma sát trượt (`Mu_Slide = 0.20`)** sang **Ma sát lăn (`Mu_Roll = 0.015`)** tại điểm tiếp xúc đáy bi. Nếu dùng mặc định, bi cái sẽ không thể thực hiện được kỹ thuật **Trô (Backspin — giật lùi lại sau va chạm)** hoặc **Cu-lê (Topspin — chạy đuổi theo sau va chạm)**.
-  - Hơn nữa, nếu chỉ cập nhật vị trí rời rạc theo từng bước `dt = 0.01s` rồi đẩy bi ra khỏi băng khi phát hiện chồng lấp, điểm nảy trên mặt băng sẽ bị dịch đi một đoạn phụ thuộc vào tốc độ đánh (đánh càng mạnh sai số càng lớn khi bắn a-băng). Do đó, em đã xây dựng thuật toán giải phương trình bậc 2 tìm **Thời điểm va chạm liên tục (`TryComputeCushionToiPosition`)** để đưa tâm bi về đúng vị trí cách mặt băng `1` bán kính tại thời điểm chạm `tHit`, áp dụng xung lượng 3D có ma sát Coulomb tại mũi băng (`ComputeCushionBounceImpulseStatic`), rồi cho bi di chuyển tiếp phần thời gian `dt - tHit`. Nhờ vậy, quỹ đạo bi bật băng chuẩn xác tuyệt đối ở mọi mức lực.
+  - Hơn nữa, nếu chỉ cập nhật vị trí rời rạc theo từng bước `dt = 0.01s` rồi đẩy bi ra khỏi băng khi phát hiện chồng lấp, điểm nảy trên mặt băng sẽ bị dịch đi một đoạn phụ thuộc vào tốc độ đánh (đánh càng mạnh sai số càng lớn khi bắn a-băng). Do đó, em đã xây dựng thuật toán giải phương trình bậc 2 tìm **Thời điểm va chạm liên tục (`TryComputeCushionToiPosition`)** để đưa tâm bi về đúng vị trí cách mặt băng `1` bán kính tại thời điểm chạm `tHit`, áp dụng xung lượng 3D có ma sát Coulomb tại mũi băng (`ComputeCushionBounceImpulseStatic`), rồi cho bi di chuyển tiếp phần thời gian `dt - tHit`. Đồng thời em tách riêng phản hồi `OnCollisionEnter`/`OnCollisionStay` và bổ sung ma sát trượt sát thành băng (`ApplyRailSlidingDragIfTouching`) để khi bi lăn rất nhẹ sát băng sẽ giảm tốc và dừng tự nhiên giống thực tế, không bao giờ lăn mãi không dừng.
 
 ### Câu hỏi 2: Làm thế nào tuyệt kỹ "Mắt Thần Tiên Tri" (`OracleSight #07`) có thể vẽ trước đường đi của bi cái bật 5 băng và đường bi mục tiêu chạy vào lỗ khớp 100% với thực tế sau khi bắn, kể cả khi người chơi dùng áp-phê hoặc đánh a-băng lực mạnh?
 - **Trả lời**:
   - Thay vì dùng phép lấy đối xứng gương hình học đơn giản (vốn bỏ qua ma sát trượt/lăn, độ xoáy áp-phê và hiệu ứng ăn băng Spin Throw), em xây dựng bộ mô phỏng vật lý tất định **`EightBallPocketPredictor.SimulateOracleShot`**.
-  - Mỗi khung hình khi người chơi đang ngắm và bật Mắt Thần, hệ thống tạo bản sao trạng thái của 16 viên bi, lấy đúng vận tốc đầu `v0` và vận tốc góc `w0` từ `ShotExecutor.ComputeInitialCueBallMotion` (theo đúng lực kéo cơ và tâm áp-phê hiện tại), rồi chạy vòng lặp mô phỏng từng bước `dt = 0.01s` bằng **chính các hàm toán học va chạm TOI và phản xạ băng dùng chung với `BallController`**.
-  - Nhờ bộ dự đoán và bộ vật lý thực thi dùng chung 100% công thức toán học và bước thời gian `dt`, thước ngắm của Mắt Thần dự đoán chính xác tuyệt đối vị trí chạm bi, đường chạy vào lỗ cũng như phát hiện trước trường hợp bi cái sẽ rơi xuống lỗ để bật **Pháp Trận Cảnh Báo Đỏ Tươi (`#FF0F0A`)** trên miệng lỗ đó.
+  - Mỗi khung hình khi người chơi đang ngắm và bật Mắt Thần, hệ thống tạo bản sao trạng thái của 16 viên bi, lấy đúng vận tốc đầu `v0` và vận tốc góc `w0` từ `ShotExecutor.ComputeInitialCueBallMotion` (theo đúng lực kéo cơ và tâm áp-phê hiện tại), rồi chạy vòng lặp mô phỏng từng bước `dt = 0.01s` kết hợp **chia bước con động chống xuyên thấu (`2..6` substeps, mỗi bước `≤ 0.45R`)**, đồng bộ cả lực hút **Bẫy Trọng Trường (`GravityWell`)**, hệ số ma sát kỹ năng và ma sát sát băng bằng **chính các hàm toán học va chạm TOI và phản xạ băng dùng chung với `BallController`**.
+  - Để đảm bảo người chơi không bị đánh hụt khi thấy dấu hiệu "vào lỗ", hệ thống còn chạy phép kiểm chứng nhiễu chặt (`±0.25°` góc, `±3%` lực, `92%` vùng bắt lỗ) và tách biệt rõ **3 trạng thái Pháp Trận miệng lỗ**: **Xanh Ngọc – Hoàng Kim** (chắc chắn 100%), **Cam Hổ Phách thuần** (mỏng mép có nguy cơ trượt), và **Đỏ Tươi Nhấp Nháy (`#FF0F0A`)** cảnh báo chết bi cái hiển thị **đồng thời** ngay cả khi bi mục tiêu cũng rơi lỗ.
 
 ### Câu hỏi 3: Trong chế độ Đấu Tuyệt Kỹ Online, tuyệt kỹ "Phanh Từ Trường" (`MagneticAnchor #06`) cho phép người chơi bấm phím `F` lần 2 bất kỳ lúc nào khi bi cái đang lăn để phanh đứng tại chỗ. Em làm sao để 2 máy tính qua mạng Internet dừng bi cái ở cùng một tọa độ chính xác mà không bị lệch do độ trễ mạng (Latency)?
 - **Trả lời**:
@@ -875,9 +882,9 @@ Assets/Game/
 ### Câu hỏi 5: Trí tuệ nhân tạo (AI) trong game làm thế nào để biết chọn viên bi nào dễ ăn nhất và làm sao để điều bi cái cho viên bi tiếp theo?
 - **Trả lời**:
   - Hệ thống AI được thiết kế theo mô hình **Utility-Based AI** gồm 4 bước:
-    1. **Quét ứng viên (`ShotCandidateGenerator`)**: Với mỗi viên bi hợp lệ của AI và mỗi lỗ trong 6 lỗ, AI tính tọa độ quả cầu **Ghost Ball** cần chạm và dùng `PathClearanceChecker` kiểm tra xem đường đi từ bi cái tới Ghost Ball và từ bi mục tiêu tới lỗ có bị bi nào cản không.
+    1. **Quét ứng viên & Tính lực chuẩn vật lý (`ShotCandidateGenerator`)**: Với mỗi viên bi hợp lệ của AI và mỗi lỗ trong 6 lỗ, AI tính tọa độ quả cầu **Ghost Ball**, dùng `PathClearanceChecker` kiểm tra hành lang thông thoáng và tính lực tối ưu theo mô hình vật lý 2 pha trượt–lăn (`ComputeRequiredPotPower`, tính đủ góc cắt `cos(cut)`, độ xoáy trô và suy hao lệch tâm `offsetSpeedLoss`) để không bao giờ đánh thiếu lực.
     2. **Chấm điểm lợi ích (`UtilityEvaluator` & `PositionPlayPredictor`)**: Với mỗi đường ăn hợp lệ, AI thử nhiều mức lực và độ xoáy áp-phê khác nhau, tính điểm dựa trên: độ thẳng của góc cắt (`Cos(CutAngle)`), khoảng cách ngắn, độ rộng cửa lỗ, khả năng bi cái sau khi tách hướng sẽ dừng ở vị trí nhìn thấy viên bi tiếp theo, và trừ điểm nặng nếu đường chạy của bi cái có nguy cơ rơi xuống lỗ (Scratch).
-    3. **Xử lý tình huống khó (`KickShotPlanner` & `SafetyShotGenerator`)**: Nếu bị bi đối phương che khuất hoàn toàn, AI dùng phép lấy đối xứng gương qua 4 băng để tính đường đánh bật 1 băng chạm bi hợp lệ nhằm tránh bị phạt lỗi Ball-In-Hand.
+    3. **Xử lý tình huống khó (`SolveCushionBouncePoint`, `KickShotPlanner`, `GenerateFallbackShot` & `SafetyShotGenerator`)**: Sử dụng bộ giải điểm nảy băng vật lý **4 vòng lặp** cho cả Bank Shot lẫn Kick Shot; khi không có đường ăn lỗ rõ ràng, AI ưu tiên đánh chạm trực tiếp bi hợp lệ ở lực vừa phải (`0.34–0.56`) hoặc đánh an toàn trước khi dùng Kick Shot 1 băng khi bị che khuất hoàn toàn.
     4. **Phân cấp độ khó (`AIDifficulty`)**: Áp dụng sai số góc ngắm và lực đánh theo phân phối chuẩn tương ứng với 3 mức Dễ / Trung Bình / Khó.
 
 ### Câu hỏi 6: Gói miễn phí của Photon PUN 2 giới hạn tối đa 20 người kết nối đồng thời (20 CCU), và khi phát hành thực tế sẽ có trường hợp người chơi mất kết nối Internet hoặc máy chủ đầy. Em đã xử lý bài toán này như thế nào?
@@ -890,7 +897,7 @@ Assets/Game/
 ### Câu hỏi 7: Game sử dụng đồ họa cao cấp HDRP và rất nhiều hiệu ứng Tuyệt Kỹ sinh thủ tục bằng code (`Procedural Mesh`). Em làm thế nào để game vừa không bị rò rỉ bộ nhớ khi chơi lâu, vừa chạy mượt trên các máy laptop chỉ có card đồ họa tích hợp (Onboard)?
 - **Trả lời**:
   - **Về tối ưu hiệu năng GPU trên máy cấu hình thấp**: Em xây dựng lớp `DisplayGraphicsSettings` kết hợp `OptionCarouselUI` ngay trong bảng Cài đặt (cả ở Sảnh và trong trận), cho phép chuyển đổi tức thời giữa 3 profile HDRP (`Thấp — Performant`, `Trung bình — Balanced`, `Cao — High Fidelity`), chế độ Toàn màn hình / Cửa sổ và hạ độ phân giải kết xuất động theo màn hình thực tế; đồng thời ở Sảnh chờ `GameplayInitializer` tự động tắt mô phỏng vật lý `100Hz` của 16 viên bi để giải phóng CPU.
-  - **Về chống rò rỉ bộ nhớ (`Zero Mesh Leak`)**: Trong Unity, đối tượng `new Mesh()` nằm trên vùng nhớ Native C++ nên không được Garbage Collector của C# tự thu gom khi `Destroy(gameObject)`. Trong `SkillFx`, em lưu các lưới hình học chuẩn (`RingMesh`, `DiscMesh`, `QuadMesh`) vào bộ đệm tĩnh `sharedMeshCache` để dùng chung vĩnh viễn, còn các lưới biến thiên ngẫu nhiên (như khối băng `IceWall`) được gắn component `ProceduralMeshOwner` tự động gọi `Destroy(mesh)` trong hàm `OnDestroy()`, đồng thời cache toàn bộ các Singleton Runtime (`O(1)`) thay cho `FindObjectOfType`.
+  - **Về chống rò rỉ bộ nhớ & tối ưu GC (`Incremental GC` + `Zero Mesh Leak`)**: Trong Unity, đối tượng `new Mesh()` nằm trên vùng nhớ Native C++ nên không được Garbage Collector của C# tự thu gom khi `Destroy(gameObject)`. Trong `SkillFx`, em lưu các lưới hình học chuẩn (`RingMesh`, `DiscMesh`, `QuadMesh`) vào bộ đệm tĩnh `sharedMeshCache` để dùng chung vĩnh viễn, còn các lưới biến thiên ngẫu nhiên (như khối băng `IceWall`) được gắn component `ProceduralMeshOwner` tự động gọi `Destroy(mesh)` trong hàm `OnDestroy()`, đồng thời bật **Incremental GC**, khử cấp phát rác trên hot-path, dọn `53.7 MB` demo SDK thừa và cache toàn bộ các Singleton Runtime (`O(1)`) thay cho `FindObjectOfType`.
 
 ### Câu hỏi 8: Em đã xây dựng hệ thống Đàm thoại Giọng nói (Mic & Loa) trong trận đấu trực tuyến như thế nào để giọng nói vừa rõ nét, không bị vọng tiếng nhạc/loa và không làm ảnh hưởng đến băng thông trận đấu?
 - **Trả lời**:
@@ -902,11 +909,11 @@ Assets/Game/
 ### Câu hỏi 9: Khi công bố sản phẩm lên nền tảng `itch.io`, làm thế nào em vừa bảo vệ mã nguồn/bản quyền đồ án chống đạo nhái, vừa đảm bảo buổi bảo vệ trước hội đồng không bị đầy 20 CCU nếu game có đông người chơi cùng lúc?
 - **Trả lời**:
   - **Bảo vệ bản quyền & chống đạo nhái 3 lớp**:
-    1. **Biên dịch mã máy Native C++ (`IL2CPP Release`)**: Toàn bộ C# được biên dịch thành thư viện nhị phân `GameAssembly.dll` (không còn `Assembly-CSharp.dll` dạng IL) khiến các công cụ dịch ngược như `dnSpy`/`ILSpy` không thể đọc được mã nguồn, kết hợp `Assets/Game/link.xml` bảo toàn phản chiếu cho Photon PUN 2 & Voice 2.
-    2. **Mã hóa Metadata & Kiểm tra toàn vẹn (`AuthorCopyrightGuard`)**: Thông tin tác giả (**Lê Vũ Kiệt — MSSV 1150080100 — Trường ĐH Tài nguyên và Môi trường TP.HCM**) được mã hóa XOR+Salt; khi khởi động game tự đối chiếu `companyName`, `productName` và chữ ký ảnh logo `brand_logo_vi`/`intl` — nếu bị sửa trái phép sẽ tự khóa Online PvP.
-    3. **Giấy Chứng Nhận Tác Quyền Bí Mật (`Ctrl + Shift + Alt + K`)**: Cho phép bật trực tiếp chứng nhận chính chủ (7 ngôn ngữ) ngay trong file `.exe` trước hội đồng.
+    1. **Biên dịch mã máy Native C++ (`IL2CPP Master`)**: Toàn bộ C# được biên dịch mức tối ưu cao nhất thành thư viện nhị phân `GameAssembly.dll` (không còn `Assembly-CSharp.dll` dạng IL) khiến các công cụ dịch ngược như `dnSpy`/`ILSpy` không thể đọc được mã nguồn, kết hợp `Assets/Game/link.xml` bảo toàn phản chiếu cho Photon PUN 2 & Voice 2.
+    2. **Mã hóa Metadata & Kiểm tra toàn vẹn (`AuthorCopyrightGuard`)**: Thông tin tác giả (**Lê Vũ Kiệt — MSSV 1150080100 — Trường ĐH Tài nguyên và Môi trường TP.HCM** — sản phẩm `Cue Clash 3D`, vân tay `SHA-256: 36B12126...`) được mã hóa XOR+Salt; khi khởi động game tự đối chiếu `companyName`, `productName` và chữ ký ảnh logo `brand_logo_vi`/`intl` — nếu bị sửa/đổi tên trái phép sẽ tự khóa Online PvP.
+    3. **Giấy Chứng Nhận Tác Quyền Bí Mật (`Ctrl + Shift + Alt + K`)**: Cho phép bật trực tiếp chứng nhận chính chủ (7 ngôn ngữ) ngay trong file `Cue_Clash_3D.exe` trước hội đồng.
   - **Chiến lược tách 2 môi trường độc lập (`Staging/Defense` vs `Production/itch.io`)**:
-    - Trong `BuildScript.cs`, em cấu hình 2 hồ sơ đóng gói với 2 cặp AppId Photon (PUN + Voice) hoàn toàn tách biệt: bản **Public (`Game_Build/`)** đăng lên `itch.io` và bản **Demo Bảo Vệ (`Game_Build_Baove_Demo/`)** dùng cặp AppId riêng luôn trống nguyên `20/20` slot CCU (và tự động khôi phục về AppId Public sau khi build xong). Nhờ đó dù bản `itch.io` có đông người chơi cùng lúc thì phần trình diễn trực tiếp trước hội đồng vẫn đảm bảo kết nối 100%.
+    - Trong `BuildScript.cs`, em cấu hình 2 hồ sơ đóng gói với 2 cặp AppId Photon (PUN + Voice) hoàn toàn tách biệt: bản **Public (`Game_Build\Cue_Clash_3D.exe`)** đã chính thức phát hành tại `https://kietle404274gmailcom.itch.io/cue-clash` và bản **Demo Bảo Vệ (`Game_Build_Baove_Demo\Cue_Clash_3D.exe`)** dùng cặp AppId riêng luôn trống nguyên `20/20` slot CCU (và tự động khôi phục về AppId Public sau khi build xong). Nhờ đó dù bản `itch.io` có đông người chơi cùng lúc thì phần trình diễn trực tiếp trước hội đồng vẫn đảm bảo kết nối 100%.
 
 ---
-*Tài liệu được biên soạn đầy đủ và đồng bộ 100% với mã nguồn thực tế phiên bản phát hành `v1.0.0` (IL2CPP Release + Photon Voice 2) của dự án **Cơ Thủ Đại Chiến (Cue Clash 3D)**.*
+*Tài liệu được biên soạn đầy đủ và đồng bộ 100% với mã nguồn thực tế phiên bản phát hành `v1.0.0` (IL2CPP Master + Incremental GC + Photon Voice 2 — `Cue_Clash_3D.exe`, cập nhật `03/12/2026`) của dự án **Cơ Thủ Đại Chiến (Cue Clash 3D)**.*
