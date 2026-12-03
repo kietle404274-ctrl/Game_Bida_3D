@@ -21,7 +21,7 @@ namespace Game.Billiards.Editor
         private const string DefenseBuildOutputFolder = @"D:\TAI_LIEU_HOC_TAP\DoAnTotNghiep\Game_Build_Baove_Demo";
         private const string DefenseAppIdRealtime = "b0df9638-61ad-4257-8a38-d5e403ab5821";
         private const string DefenseAppIdVoice = "4101c63f-bcf0-4edd-b873-25920d08757e";
-        private const string ExecutableName = "Co_Thu_Dai_Chien.exe";
+        private const string ExecutableName = "Cue_Clash_3D.exe";
 
         static BuildScript()
         {
@@ -540,10 +540,10 @@ namespace Game.Billiards.Editor
 
         private static void SyncBrandingAndAppIcon()
         {
-            PlayerSettings.productName = "Cơ Thủ Đại Chiến";
+            PlayerSettings.productName = "Cue Clash 3D";
             PlayerSettings.companyName = "CueClashStudio";
             PlayerSettings.bundleVersion = "1.0.0";
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Standalone, "com.CueClashStudio.CoThuDaiChien");
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Standalone, "com.CueClashStudio.CueClash3D");
             PlayerSettings.forceSingleInstance = true;
             PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
             PlayerSettings.resizableWindow = false;
@@ -722,7 +722,7 @@ namespace Game.Billiards.Editor
                 // Đóng các tiến trình game đang chạy (nếu có) để tránh khóa file khi build
                 try
                 {
-                    string[] procNames = { "Game_Bida_3D", "Co_Thu_Dai_Chien" };
+                    string[] procNames = { "Game_Bida_3D", "Co_Thu_Dai_Chien", "Cue_Clash_3D" };
                     foreach (string pName in procNames)
                     {
                         var runningProcs = System.Diagnostics.Process.GetProcessesByName(pName);
@@ -743,13 +743,17 @@ namespace Game.Billiards.Editor
                 }
                 catch { }
 
-                // Dọn file exe và thư mục _Data của tên cũ Game_Bida_3D nếu còn tồn tại
+                // Dọn file exe và thư mục _Data của các tên cũ (Game_Bida_3D, Co_Thu_Dai_Chien) nếu còn tồn tại
                 try
                 {
-                    string oldExe = Path.Combine(outputDirectory, "Game_Bida_3D.exe");
-                    if (File.Exists(oldExe)) File.Delete(oldExe);
-                    string oldData = Path.Combine(outputDirectory, "Game_Bida_3D_Data");
-                    if (Directory.Exists(oldData)) Directory.Delete(oldData, true);
+                    string[] legacyNames = { "Game_Bida_3D", "Co_Thu_Dai_Chien" };
+                    foreach (string legacy in legacyNames)
+                    {
+                        string oldExe = Path.Combine(outputDirectory, legacy + ".exe");
+                        if (File.Exists(oldExe)) File.Delete(oldExe);
+                        string oldData = Path.Combine(outputDirectory, legacy + "_Data");
+                        if (Directory.Exists(oldData)) Directory.Delete(oldData, true);
+                    }
                 }
                 catch { }
 
